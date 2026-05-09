@@ -1,0 +1,6 @@
+score: 10
+pass: True
+word_count: 811
+reading_time_minutes: 6.758333333333334
+reasons: 
+feedback: 
