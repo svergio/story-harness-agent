@@ -66,6 +66,7 @@ roles:
     max_tokens: 8192
     timeout_sec: 1200
     skills: [story-fixer, story-markdown]
+    preload: [story-markdown]
     model_role: decision
   reviewer:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, list_skills, load_skill, write_file, read_file]
@@ -73,6 +74,7 @@ roles:
     max_tokens: 4096
     timeout_sec: 900
     skills: [story-review, story-markdown]
+    preload: [story-markdown]
     model_role: decision
   writer:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board]
@@ -80,6 +82,7 @@ roles:
     max_tokens: 8192
     timeout_sec: 1800
     skills: [fairy-tale-write, story-markdown, story-memory]
+    preload: [story-markdown]
     model_role: decision
   illustrator:
     tools: [story_get, memory, list_skills, load_skill, write_file, read_file]

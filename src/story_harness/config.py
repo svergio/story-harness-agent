@@ -7,7 +7,7 @@ from typing import Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ModelRole = Literal["decision", "tools", "vision", "image", "decisions"]
 
@@ -49,7 +49,15 @@ class RoleConfig(_Strict):
     max_tokens: int = Field(gt=0)
     timeout_sec: int = Field(gt=0)
     skills: list[str] = Field(default_factory=list)
+    preload: list[str] = Field(default_factory=list)
     model_role: ModelRole
+
+    @model_validator(mode="after")
+    def _preload_within_skills(self) -> RoleConfig:
+        outside = sorted(set(self.preload) - set(self.skills))
+        if outside:
+            raise ValueError(f"preload skills not in the role allowlist: {outside}")
+        return self
 
 
 class RuntimeConfig(_Strict):

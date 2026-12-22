@@ -9,9 +9,8 @@ description = "Self-contained CLI that writes fairy tales through specialist age
 requires-python = ">=3.11"
 dependencies = [
     "openai",
-    "langchain-openai",
-    "langgraph",
-    "langchain",
+    "langchain-core>=1.0",
+    "langchain-openai>=1.0",
     "rich",
     "prompt_toolkit",
     "faker",
