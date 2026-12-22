@@ -25,13 +25,13 @@ SUCCESS = {Status.DONE, Status.PLANNED}
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="story",
-        description="Write a fairy tale through specialist agent loops. With no mode flag, starts interactive chat.",
+        description="Write a story from an interview brief through specialist agent loops. With no mode flag, starts interactive chat.",
     )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--plan", metavar="TEXT", help="interview plus plot and location plan, then stop")
     modes.add_argument("--run", metavar="SLUG", help="continue a saved plan into writing")
     modes.add_argument("--auto", metavar="TEXT", help="full pipeline, asking only for missing brief fields")
-    modes.add_argument("--print", dest="print_text", metavar="TEXT", help="one-shot run without the TUI, never asks")
+    modes.add_argument("--print", dest="print_text", metavar="TEXT", help="one-shot run without the TUI; interviews when the request is incomplete")
     parser.add_argument("--export", choices=FORMATS, help="export the finished story (md or pdf) after the run")
     parser.add_argument("--config", type=Path, metavar="PATH", help="story YAML (default: config/story.yaml, else config/story.example.yaml)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -71,7 +71,7 @@ def run_mode(
         return 2
     project = project or create_project(config, value)
     renderer = Renderer(console, live=False if mode == "print" else None)
-    reader = None if mode == "print" else read or (terminal_reader(history=False) if sys.stdin.isatty() else None)
+    reader = read or (terminal_reader(history=False) if sys.stdin.isatty() else None)
 
     def ask_user(question: str) -> str:
         return renderer.ask(question, lambda: reader("answer> "))

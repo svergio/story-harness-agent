@@ -17,6 +17,19 @@ The critic, fixer, writer and memory skills borrow ideas, not text, from story-s
 - Source: https://github.com/danjdewhurst/story-skills, commit f94a11ec597882d815fa4e2aefcbcbd16a07ef50
 - License: MIT, Copyright (c) 2026 Daniel Dewhurst
 
+## Craft notes for story-craft
+
+`story-craft` restates scene, sequel, value-turn and try/fail ideas, and common AI-fiction tells, in this project's own words. It does not copy those pages.
+
+- Dwight V. Swain, Techniques of the Selling Writer (1965); Jack M. Bickham, Scene & Structure (1993); Robert McKee, Story (1997)
+- Path of Prose, Scenes and sequels: https://pathofprose.com/guides/scenes/
+- Path of Prose, Turns and try/fail: https://pathofprose.com/guides/turns-and-try-fail/
+- Bookh, AI Cliches in Fiction: https://bookh.io/ai-cliches-in-fiction/
+- Wikipedia, Signs of AI writing: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+- Anna Gutieva, AI-text signs for fiction: https://redakrik.ru/ai_text
+- Polina Saksanova, common manuscript cliches: https://author.today/post/997050
+- Slopsleuth, seven tells of AI fiction: https://slopsleuth.app/blog/seven-tells-of-ai-fiction
+
 ## Fairy-tale functions
 
 `plot-plan/references/propp.md` summarises the functions described in Vladimir Propp, Morphology of the Folktale (1928), in this project's own words.

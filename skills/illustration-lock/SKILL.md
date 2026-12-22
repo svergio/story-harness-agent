@@ -1,16 +1,17 @@
 ---
 name: illustration-lock
-description: Build image prompts that reuse bible/visual-lock.md tokens verbatim, so every character looks the same in every picture. Use for character sheets and scene illustrations.
+description: Build image prompts that reuse bible/visual-lock.md tokens verbatim. Default style comes from genre and setting in brief.md.
 ---
 
 # Illustration lock
 
-Characters drift between pictures when prompts paraphrase them. The cure: copy the locked tokens character for character.
+Characters drift between pictures when prompts paraphrase them. Copy the locked tokens character for character.
 
 ## Inputs
 
-- `bible/visual-lock.md`: an optional `## style` block and one `## <id>` block per character, each with a `- tokens: ...` line.
-- `bible/places/<id>.md` for the scene background; `story.md` or `plot.md` for what happens.
+- `brief.md` for `genre`, `setting`, `rating` and `content`.
+- `bible/visual-lock.md`: an optional `## style` block and one `## <id>` block per character.
+- `bible/places/<id>.md` and `story.md` or `plot.md`.
 
 Never start if `visual-lock.md` is missing or the draft has not passed review.
 
@@ -18,17 +19,17 @@ Never start if `visual-lock.md` is missing or the draft has not passed review.
 
 Order matters. Join parts with `, `:
 
-1. Style tokens from the `style` block, verbatim. If none: `children's book illustration, soft watercolor, warm light`.
-2. For each character in the picture: the `tokens` line verbatim. Never translate, shorten, reorder or add adjectives inside it.
-3. Action and pose: 3-8 plain English words (`holding a glowing feather`, `looking up at the sky`).
-4. Place: the place name translated to English plus 1-2 visual sensory tokens translated (`dark fir forest, mossy ground`).
+1. Style tokens from the `style` block, verbatim. If none, derive style from `genre` and `setting`, not a children's-book default.
+2. For each character in the picture: the `tokens` line verbatim.
+3. Action and pose in plain English.
+4. Place name and 1-2 visual sensory tokens in English.
 5. Composition: `full body`, `wide shot` or `close-up`.
 
-Max 3 characters per picture. Everything except the verbatim tokens is in English.
+Max 3 characters per picture.
 
 ## Character sheets first
 
-One sheet per main character before any scene: style + tokens + `character sheet, front view, side view, plain white background`. Save under `character-sheets/<id>.png`.
+Sheets for all mains. Secondaries only if they appear in a scene prompt. Save under `character-sheets/<id>.png`.
 
 ## Scene prompts file: illustrations/prompts.md
 
@@ -48,8 +49,8 @@ One sheet per main character before any scene: style + tokens + `character sheet
 
 ## Forbidden in prompts
 
-Text, letters, logos; violence or fear beyond the brief's age; real people or brands; any appearance detail that is not in the tokens (no new hats, colours or accessories).
+Text, letters, logos; real people or brands; any appearance detail that is not in the tokens. Violence, fear and erotic content only as `rating` and `content` allow. Never sexualize a minor.
 
 ## Consistency check
 
-When a vision model checks a picture, ask it per character id: "Does the image show: <tokens>?" A missing token means regenerate with the same prompt and a new seed, never a reworded prompt.
+Ask the vision model per character id: "Does the image show: <tokens>?" A missing token means regenerate with the same prompt and a new seed.

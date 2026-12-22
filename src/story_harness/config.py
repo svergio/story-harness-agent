@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
@@ -14,6 +14,8 @@ ModelRole = Literal["decision", "tools", "vision", "image", "decisions"]
 ENV_MODEL_OVERRIDES: dict[str, str] = {
     "LOCAL_DECISION_MODEL": "decision",
     "LOCAL_TOOLS_MODEL": "tools",
+    "LOCAL_DECISION_UNCENSORED_MODEL": "decision_uncensored",
+    "LOCAL_TOOLS_UNCENSORED_MODEL": "tools_uncensored",
     "LOCAL_VLM_MODEL": "vision",
     "DECISIONS_MODEL": "decisions",
 }
@@ -34,6 +36,8 @@ class ModelsConfig(_Strict):
     vision: str
     image: str | None = None
     decisions: str | None = None
+    decision_uncensored: str | None = None
+    tools_uncensored: str | None = None
     embeddings: EmbeddingsConfig
 
 
@@ -90,8 +94,20 @@ class StoryConfig(_Strict):
     runtime: RuntimeConfig
     source: Path
 
-    def model_for(self, role: str) -> str | None:
-        return self.roles[role].model or getattr(self.models, self.roles[role].model_role)
+    def model_for(self, role: str, brief: Any = None, *, uncensored: bool = False) -> str | None:
+        spec = self.roles[role]
+        if spec.model:
+            return spec.model
+        slot = spec.model_role
+        if not uncensored and brief is not None:
+            from story_harness.domain import needs_uncensored as _needs_uncensored
+
+            uncensored = _needs_uncensored(brief=brief)
+        if uncensored and slot == "decision" and self.models.decision_uncensored:
+            return self.models.decision_uncensored
+        if uncensored and slot == "tools" and self.models.tools_uncensored:
+            return self.models.tools_uncensored
+        return getattr(self.models, slot)
 
     @property
     def images_enabled(self) -> bool:

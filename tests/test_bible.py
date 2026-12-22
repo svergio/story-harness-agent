@@ -138,10 +138,59 @@ def test_plot_parse_errors_point_at_lines():
 
 
 def test_brief_round_trip(project):
-    brief = StoryBrief(prompt="Сказка про лисёнка.", age=6, reading_minutes=5, tone="тёплый", heroes=("лисёнок", "сова"), ending="счастливый")
+    brief = StoryBrief(
+        prompt="Сказка про лисёнка.",
+        age=6,
+        reading_minutes=5,
+        tone="тёплый",
+        heroes=("лисёнок", "сова"),
+        ending="счастливый",
+        audience="ребёнок 6 лет",
+        rating="0+",
+        genre="сказка",
+        setting="сказочный лес",
+        content="без эротики",
+        cast_mains=2,
+        cast_supporting=0,
+    )
     assert bible.parse_brief(bible.render_brief(brief)) == brief
     bible.write_brief(project, StoryBrief(prompt="Про ежа."))
-    assert bible.read_brief(project).missing_fields() == ("age", "reading_minutes", "tone", "heroes", "ending")
+    assert bible.read_brief(project).missing_fields() == (
+        "audience",
+        "age",
+        "rating",
+        "genre",
+        "setting",
+        "reading_minutes",
+        "tone",
+        "heroes",
+        "cast_mains",
+        "cast_supporting",
+        "ending",
+        "content",
+    )
+
+
+def test_adult_brief_round_trip():
+    brief = StoryBrief(
+        prompt="Детектив про агентов.",
+        age=30,
+        reading_minutes=40,
+        tone="напряжённый",
+        heroes=("агент", "агентка"),
+        ending="дело раскрыто",
+        audience="взрослый 18+",
+        rating="18+",
+        genre="любовный детектив",
+        setting="викторианский стимпанк",
+        content="эротика",
+        avoid=("несовершеннолетние",),
+        cast_mains=2,
+        cast_supporting=4,
+    )
+    parsed = bible.parse_brief(bible.render_brief(brief))
+    assert parsed == brief
+    assert "target_words: 7200" in bible.render_brief(brief)
 
 
 def test_critic_report_round_trip_and_targets():

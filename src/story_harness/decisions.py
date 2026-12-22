@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 OFF_VALUES = {"0", "false", "no", "off"}
 SYSTEM = (
-    "You are a strict gate for a fairy-tale writing team. Pick exactly one option. "
+    "You are a strict gate for a story-writing team. Pick exactly one option. "
     'Reply with JSON only: {"choice": "<one of the options>", "confidence": <0..1>, "reason": "<one short sentence>"}'
 )
 

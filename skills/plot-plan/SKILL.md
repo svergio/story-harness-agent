@@ -1,41 +1,38 @@
 ---
 name: plot-plan
-description: Plan the tale as chapters of beats tied to place ids, written to plot.md (and locations.md). No prose. Use after the bible exists and before any writing.
+description: Plan the story as chapters of beats tied to place ids, written to plot.md. Shape follows genre and setting from brief.md. No prose.
 ---
 
 # Plot plan
 
-Input: `brief.md`, `bible/characters/*.md`, `bible/places/*.md`. Output: `plot.md`, then `locations.md` if it is in your write scope. You plan; you do not write prose.
+Input: `brief.md`, `bible/characters/*.md`, `bible/places/*.md`. Output: `plot.md`. You plan; you do not write prose. The plot shape follows `genre` and `setting`. Scene turns and try-fail follow `story-craft`. Call `load_skill("story-craft", ref="scene")` before the main turn.
 
-## Shape of a fairy tale
+## Shape by genre
 
-Use the classic chain, compressed to fit the length. For the full list of 31 functions call `load_skill("plot-plan", ref="propp")`.
+When `genre` is a fairy tale, use the classic chain. For the 31 functions call `load_skill("plot-plan", ref="propp")`.
 
-1. Home and lack: something is missing or forbidden.
-2. Departure: the hero leaves with a purpose.
-3. Test by a donor or helper; the hero earns a gift by kindness or wit.
-4. The other world: the main trial, using the gift.
-5. Victory or solution: the lack is repaired.
-6. Return: home changed; reward or lesson, matching `ending` in the brief.
+1. Home and lack. 2. Departure. 3. Test and gift. 4. Main trial. 5. Lack repaired. 6. Ending from the brief.
 
-Rule of three: repeat a trial or encounter three times with rising stakes when length allows. For ages 3-6 use one clear problem, no subplots.
+A detective uses investigation beats: crime or puzzle, clues, false lead, reveal, ending from the brief.
+
+Other genres follow their own beats. Setting details from `setting` must appear in places and beats.
+
+Rule of three when length allows. For a young children's tale use one clear problem, no subplots.
 
 ## Size
 
-| reading_minutes | chapters | beats total |
-|---|---|---|
-| 2-5 | 1-3 | 4-7 |
-| 6-12 | 3-5 | 7-12 |
-| 13-30 | 5-8 | 12-20 |
+Chapter and beat counts follow `reading_minutes` and cast size, not a 5-8 chapter ceiling. A long ensemble story may run many chapters. Short piece: few chapters. Keep every place card used.
 
 ## Beat rules
 
-- Each beat: who does what, where, and what changes. One sentence, story language.
+- Each beat: who wants what, what resists, where, and what changes. One sentence, story language. Prefer yes-but or no-and until the climax of that thread.
+- After a costly beat, the next beat may be reaction and a new decision. Do not skip from disaster to the next attempt with no choice.
+- Want and need: the visible want drives the beats; by the ending a costly choice shows what the hero needed.
 - Every beat has a place id that exists in `bible/places/`. Every place card is used by at least one beat.
-- Use only character names from `bible/characters/`. New characters are not allowed; ask for a cast change in your final answer instead.
-- Every turn is earned: the hero solves the main problem by an action set up earlier (a gift, a kindness, a skill). No coincidence rescues.
-- Plant before payoff: if beat b5 needs a key, an earlier beat shows the key.
-- Call `sequentialthinking` before choosing the main trial and the ending.
+- Use only character names from `bible/characters/`. New characters are not allowed.
+- Every turn is earned. Plant before payoff.
+- Call `sequentialthinking` before choosing the main turn and the ending.
+- Read mains in full. Use `story_rag` or `story_get` for a secondary when that name is needed.
 
 ## Output: plot.md
 
@@ -48,24 +45,11 @@ Exact format. Beat ids `b1`, `b2`, ... unique and in story order. Line = `- <bea
 
 - b1 | home-burrow | Алиса видит, что звезда над норой погасла, и мама не знает почему.
 - b2 | dark-forest | Алиса уходит в лес искать звезду, хотя ей страшно.
-
-## Глава 2. Сова
-
-- b3 | dark-forest | Сова Марфа просит помочь распутать сеть; Алиса помогает и получает перо-фонарик.
-- b4 | star-meadow | Перо светит, и Алиса находит звезду, застрявшую в паутине.
-
-## Глава 3. Домой
-
-- b5 | home-burrow | Звезда снова горит над норой; Алиса больше не боится темноты.
 ```
 
-- Chapter headings: `## Глава N. Название` in Russian; for other languages use that language's word for chapter, same pattern.
-- Nothing else inside chapters. An optional `## Заметки` section at the very end may list promises and payoffs in one line each.
-
-## locations.md
-
-Follow the format in `location-design`: route in beat order, one block per place with the beat ids from `plot.md`.
+- Chapter headings: `## Глава N. Название` in Russian; for other languages use that language's word for chapter.
+- Nothing else inside chapters. An optional `## Заметки` section at the end may list promises and payoffs.
 
 ## Before finishing
 
-Check: every place id exists; every card is used; every name is in the bible; chapter count matches the size table; the ending matches the brief. Fix the plan yourself before saving.
+Check: every place id exists; every card is used; every name is in the bible; the ending, genre and setting match the brief. Fix the plan yourself before saving.

@@ -87,7 +87,7 @@ def banner(config: StoryConfig) -> RenderableType:
     )
     for label, value in rows:
         grid.add_row(label, value)
-    title = Text.assemble(("story-harness-agent", "bold"), f" {__version__}  ", ("nine agents, two phases, one fairy tale", "dim"))
+    title = Text.assemble(("story-harness-agent", "bold"), f" {__version__}  ", ("nine agents, two phases, one story", "dim"))
     return Group(Text(BANNER.strip("\n"), style="bold cyan"), title, grid)
 
 

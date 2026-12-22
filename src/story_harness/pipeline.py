@@ -14,7 +14,7 @@ from typing import Any
 from story_harness import bible
 from story_harness.config import StoryConfig, project_root
 from story_harness.decisions import DecisionsClient, decisions_client
-from story_harness.domain import CriticReport, ReviewVerdict, Severity, Stage, StoryProject, Verdict
+from story_harness.domain import Billing, CriticReport, ReviewVerdict, Severity, Stage, StoryProject, Verdict, needs_uncensored
 from story_harness.images import PROMPTS_FILE, generate_images, images_complete
 from story_harness.llm import make_chat
 from story_harness.loop import RunContext, RunResult, StopReason, run_agent_loop
@@ -208,6 +208,7 @@ class _Run:
             run_id=f"{self.run_id}-{stage}",
             chat_factory=self.runtime.chat_factory,
             on_event=(lambda e: self.runtime.on_event({**e, "stage": stage, "slug": self.project.slug})) if self.runtime.on_event else None,
+            uncensored=_uncensored(self),
         )
         result = run_agent_loop(role, task, ctx)
         if result.stop_reason is StopReason.ERROR:
@@ -215,6 +216,12 @@ class _Run:
         if deliverable and not result.delivered:
             raise StageError(f"{role} did not write {deliverable}")
         return result
+
+    def hint(self, question: str, context: str, options: tuple[str, ...]):
+        found = self.decisions.gate(question, context, list(options))
+        if found:
+            self.emit("gate_hint", stage=self.stage.value if self.stage else None, choice=found.choice, confidence=found.confidence, reason=found.reason)
+        return found
 
     def reviews(self, gate: Gate) -> int:
         return int(self.get(f"{gate.name}_reviews", 0))
@@ -254,6 +261,85 @@ def _seed_prompt(run: _Run) -> str:
     return str(bible.read_meta(run.project).get("prompt") or "").strip()
 
 
+def _read_brief(run: _Run):
+    try:
+        return bible.read_brief(run.project)
+    except (OSError, ValueError):
+        return None
+
+
+def _uncensored(run: _Run) -> bool:
+    brief = _read_brief(run)
+    request = _seed_prompt(run)
+    if needs_uncensored(brief=brief, request=request):
+        return True
+    key = brief.digest() if brief else request
+    if run.get("uncensored_key") == key:
+        return bool(run.get("uncensored"))
+    context = f"Request:\n{request}\n\n{brief.digest() if brief else 'brief.md is not written yet'}"
+    hint = run.hint("Does this story need uncensored models because of 18+ rating or explicit adult content?", context, ("no", "yes"))
+    value = bool(hint and hint.choice == "yes")
+    run.put(uncensored=value, uncensored_key=key)
+    return value
+
+
+def _brief_ready(run: _Run) -> bool:
+    brief = _read_brief(run)
+    return brief is not None and not brief.missing_fields()
+
+
+def _brief_digest(run: _Run) -> str:
+    brief = _read_brief(run)
+    return f"Brief: {brief.digest()}\n" if brief else ""
+
+
+def _cast_counts(project: StoryProject) -> tuple[int, int]:
+    cards = bible.read_characters(project)
+    mains = sum(1 for card in cards if card.billing is Billing.MAIN)
+    supporting = sum(1 for card in cards if card.billing is Billing.SUPPORTING)
+    return mains, supporting
+
+
+def _cast_complete(run: _Run) -> bool:
+    if not run.project.visual_lock.is_file():
+        return False
+    try:
+        cards = bible.read_characters(run.project)
+    except ValueError:
+        return False
+    if not cards:
+        return False
+    brief = _read_brief(run)
+    if brief is None or brief.cast_mains is None or brief.cast_supporting is None:
+        return True
+    mains, supporting = _cast_counts(run.project)
+    return mains == brief.cast_mains and supporting == brief.cast_supporting
+
+
+def _cast_problems(project: StoryProject) -> list[str]:
+    problems = []
+    try:
+        cards = bible.read_characters(project)
+    except ValueError as exc:
+        return [f"bible/characters: {exc}"]
+    if not cards:
+        return ["bible/characters: no character cards"]
+    try:
+        brief = bible.read_brief(project)
+    except (OSError, ValueError):
+        return problems
+    mains = [card for card in cards if card.billing is Billing.MAIN]
+    supporting = [card for card in cards if card.billing is Billing.SUPPORTING]
+    if brief.cast_mains is not None and len(mains) != brief.cast_mains:
+        problems.append(f"bible/characters: {len(mains)} main cards, brief asks for {brief.cast_mains}")
+    if brief.cast_supporting is not None and len(supporting) != brief.cast_supporting:
+        problems.append(f"bible/characters: {len(supporting)} supporting cards, brief asks for {brief.cast_supporting}")
+    names = [card.name for card in cards]
+    if len(names) != len(set(names)):
+        problems.append("bible/characters: duplicate character names")
+    return problems
+
+
 def _derive_plan(run: _Run) -> None:
     errors = []
     try:
@@ -265,12 +351,7 @@ def _derive_plan(run: _Run) -> None:
 
 
 def plan_problems(project: StoryProject) -> list[str]:
-    problems = []
-    try:
-        if not bible.read_characters(project):
-            problems.append("bible/characters: no character cards")
-    except ValueError as exc:
-        problems.append(f"bible/characters: {exc}")
+    problems = _cast_problems(project)
     if not project.visual_lock.is_file():
         problems.append("bible/visual-lock.md is missing")
     try:
@@ -278,6 +359,10 @@ def plan_problems(project: StoryProject) -> list[str]:
         unknown = plan.unknown_places(bible.read_places(project))
         if unknown:
             problems.append(f"plot.md: beats use place ids with no card: {', '.join(unknown)}")
+        plot_text = project.plot.read_text(encoding="utf-8")
+        for card in bible.read_characters(project):
+            if card.billing is Billing.MAIN and card.name not in plot_text:
+                problems.append(f"plot.md: main character {card.name} has no beat")
     except (OSError, ValueError) as exc:
         problems.append(f"plot.md: {exc}")
     return problems
@@ -421,20 +506,63 @@ def _fix_targets(run: _Run, report: CriticReport, gate: Gate) -> tuple[str, ...]
 def _interview(run: _Run) -> dict[str, Any] | None:
     request = _seed_prompt(run) or "(no request given)"
     if not run.runtime.ask_user:
-        mode = "Non-interactive run: ask_user is not available. Do not ask anything; fill every missing field with the skill defaults."
+        mode = (
+            "Non-interactive run: ask_user is not available. Take every field the request already states. "
+            "Do not invent defaults. If a required field is still missing, do not write brief.md."
+        )
     elif run.runtime.ask_missing_only:
         mode = (
             "Auto run: take every answer the request already gives. Call ask_user only for a required brief field "
-            "(age, reading_minutes, tone, heroes, ending) the request leaves open, one question per field."
+            "the request leaves open, one question per field."
         )
     else:
-        mode = "Interview the reader with ask_user, one question at a time."
-    run.agent("interviewer", f"Reader request:\n{request}\n\n{mode}\nWrite brief.md.", deliverable="brief.md")
+        mode = "Interview the reader with ask_user, one question at a time. Ask only for fields the request leaves open."
+    task = f"Reader request:\n{request}\n\n{mode}\nWrite brief.md."
+    for attempt in range(2):
+        run.agent("interviewer", task, deliverable="brief.md")
+        try:
+            brief = bible.read_brief(run.project)
+        except (OSError, ValueError) as exc:
+            raise StageError(f"brief.md: {exc}") from None
+        missing = brief.missing_fields()
+        if missing:
+            raise StageError(f"brief.md is missing: {', '.join(missing)}")
+        verdict = _judge_brief(run, request, brief)
+        if verdict is None:
+            return None
+        if attempt == 0:
+            run.project.brief.unlink(missing_ok=True)
+            task = (
+                f"Reader request:\n{request}\n\n{mode}\n"
+                f"The previous brief.md was rejected: {verdict}\n"
+                "Rewrite brief.md from the request. Do not invent fields the reader did not give.\nWrite brief.md."
+            )
+            continue
+        raise StageError(f"brief.md rejected: {verdict}")
     return None
 
 
+def _judge_brief(run: _Run, request: str, brief) -> str | None:
+    context = f"Reader request:\n{request}\n\n{brief.digest()}\n\n{run.project.brief.read_text(encoding='utf-8')}"
+    hint = run.hint(
+        "Does brief.md match the reader request? Fail if it invents age, genre, rating, ending or content the reader did not ask for, or if erotica is requested for a minor.",
+        context,
+        ("pass", "fail"),
+    )
+    if hint and hint.choice == "fail":
+        return hint.reason or "brief does not match the reader request"
+    return None
+
+
+def _write_lock(run: _Run) -> None:
+    bible.write_visual_lock(run.project, style=bible.style_for_brief(_read_brief(run)))
+
+
 def _cast(run: _Run) -> dict[str, Any] | None:
-    task = "Read brief.md and write one card per character under bible/characters/."
+    brief = _read_brief(run)
+    task = "Read brief.md and write character cards under bible/characters/. Write mains first, then secondaries in batches of 5-8."
+    if brief:
+        task += f" Need {brief.cast_mains} mains and {brief.cast_supporting} supporting cards."
     try:
         if bible.read_characters(run.project):
             task += "\nThe existing cards stay; add only missing characters."
@@ -447,7 +575,10 @@ def _cast(run: _Run) -> dict[str, Any] | None:
         raise StageError(f"cast wrote an invalid card: {exc}") from None
     if not cards:
         raise StageError("cast wrote no character cards")
-    bible.write_visual_lock(run.project)
+    _write_lock(run)
+    problems = _cast_problems(run.project)
+    if problems:
+        raise StageError("; ".join(problems))
     return {"characters": [card.id for card in cards]}
 
 
@@ -481,10 +612,10 @@ def _critic(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
     def critic(run: _Run) -> dict[str, Any] | None:
         report = run.rel(run.project.critic_report(gate.stage))
         if gate.stage is Stage.PLAN:
-            task = "Attack the plan: brief.md, plot.md, locations.md, bible/."
+            task = f"{_brief_digest(run)}Attack the plan: brief.md, plot.md, locations.md, bible/."
             checks = plan_problems(run.project)
         else:
-            task = "Question the draft: brief.md, plot.md, bible/, draft.md (assembled from chapters/)."
+            task = f"{_brief_digest(run)}Question the draft: brief.md, plot.md, bible/, draft.md (assembled from chapters/)."
             checks = draft_problems(run.project)
         if checks:
             task += f"\nHarness checks already found:\n{_bullets(checks)}"
@@ -510,9 +641,7 @@ def _fixer(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
         if not targets:
             skipped = "no fixable targets in the critic report"
         elif not report.blocking:
-            hint = run.decisions.gate("Do these minor critic issues need a fixer pass before review?", text, ["fix", "skip"])
-            if hint:
-                run.emit("gate_hint", stage=run.stage.value, choice=hint.choice, confidence=hint.confidence, reason=hint.reason)
+            hint = run.hint("Do these minor critic issues need a fixer pass before review?", text, ("fix", "skip"))
             if hint and hint.choice == "skip":
                 skipped = f"decisions gate: {hint.reason or 'minor issues only'}"
         if skipped:
@@ -529,7 +658,7 @@ def _fixer(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
             if any(write_allowed(f, ("plot.md", PLACE_FILES)) for f in written):
                 _derive_plan(run)
             if any(write_allowed(f, (CHARACTER_FILES,)) for f in written):
-                bible.write_visual_lock(run.project)
+                _write_lock(run)
         elif written:
             if "draft.md" not in written or split_draft(run.project):
                 assemble_draft(run.project)
@@ -542,12 +671,24 @@ def _fixer(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
 def _review(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
     def review(run: _Run) -> dict[str, Any] | None:
         problems = plan_problems(run.project) if gate.stage is Stage.PLAN else draft_problems(run.project)
-        task = f"{gate.name.capitalize()} gate. Judge the files against the story-review checks and reply with the JSON verdict only."
         if problems:
-            task += f"\nHarness checks failed:\n{_bullets(problems)}"
-        verdict = bible.parse_verdict(run.agent("reviewer", task).text, gate.stage)
-        if problems:
-            verdict = replace(verdict, verdict=Verdict.FAIL, reasons=(*problems, *verdict.reasons))
+            verdict = ReviewVerdict(gate.stage, Verdict.FAIL, tuple(problems))
+        else:
+            critic_path = run.project.critic_report(gate.stage)
+            critic_text = critic_path.read_text(encoding="utf-8") if critic_path.is_file() else ""
+            hint = run.hint(
+                f"Can the {gate.name} pass review against the brief? Fail if the files break genre, rating, ending, cast counts or requested content.",
+                f"{_brief_digest(run)}\n{critic_text}",
+                ("pass", "fail"),
+            )
+            if hint and hint.choice == "fail" and hint.confidence >= 0.75:
+                verdict = ReviewVerdict(gate.stage, Verdict.FAIL, (hint.reason or f"{gate.name} failed the decisions gate",), hint.confidence * 10)
+            else:
+                task = (
+                    f"{_brief_digest(run)}{gate.name.capitalize()} gate. "
+                    "Judge the files against the story-review checks and reply with the JSON verdict only."
+                )
+                verdict = bible.parse_verdict(run.agent("reviewer", task).text, gate.stage)
         run.put(**{f"{gate.name}_reviews": run.reviews(gate) + 1})
         run.set_verdict(gate, verdict)
         run.emit(
@@ -656,12 +797,12 @@ class StageSpec:
 
 
 STAGES: tuple[StageSpec, ...] = (
-    StageSpec(PipelineStage.INTERVIEW, "interviewer", Stage.PLAN, lambda r: r.project.brief.is_file(), _interview),
+    StageSpec(PipelineStage.INTERVIEW, "interviewer", Stage.PLAN, _brief_ready, _interview),
     StageSpec(
         PipelineStage.CAST,
         "cast",
         Stage.PLAN,
-        lambda r: r.project.visual_lock.is_file() and any(r.project.characters_dir.glob("*.md")),
+        _cast_complete,
         _cast,
     ),
     StageSpec(

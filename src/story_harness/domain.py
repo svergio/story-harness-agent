@@ -31,9 +31,28 @@ class Gender(str, Enum):
     NEUTER = "neuter"
 
 
+class Billing(str, Enum):
+    MAIN = "main"
+    SUPPORTING = "supporting"
+
+
+RATINGS = ("0+", "6+", "12+", "16+", "18+")
+EXPLICIT_MARKERS = ("18+", "эротик", "erotica", "explicit sex", "explicit")
+NEGATED_EXPLICIT = ("без эротик", "no erotica", "without erotica", "non-explicit")
+
+
 def check_id(kind: str, value: str) -> None:
     if not SLUG_PATTERN.match(value or ""):
         raise ValueError(f"invalid {kind} id: {value!r}")
+
+
+def needs_uncensored(*, brief: StoryBrief | None = None, request: str = "") -> bool:
+    blob = (request or "").lower()
+    if brief is not None:
+        blob += f" {brief.rating or ''} {brief.content or ''} {brief.audience or ''}".lower()
+    for phrase in NEGATED_EXPLICIT:
+        blob = blob.replace(phrase, " ")
+    return any(marker in blob for marker in EXPLICIT_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -45,16 +64,50 @@ class StoryBrief:
     heroes: tuple[str, ...] = ()
     ending: str | None = None
     language: str = "ru"
+    audience: str | None = None
+    rating: str | None = None
+    genre: str | None = None
+    setting: str | None = None
+    content: str | None = None
+    avoid: tuple[str, ...] = ()
+    cast_mains: int | None = None
+    cast_supporting: int | None = None
 
     def missing_fields(self) -> tuple[str, ...]:
-        required = {
+        required: dict[str, object] = {
+            "audience": self.audience,
             "age": self.age,
+            "rating": self.rating,
+            "genre": self.genre,
+            "setting": self.setting,
             "reading_minutes": self.reading_minutes,
             "tone": self.tone,
             "heroes": self.heroes,
+            "cast_mains": self.cast_mains,
+            "cast_supporting": self.cast_supporting,
             "ending": self.ending,
+            "content": self.content,
         }
-        return tuple(name for name, value in required.items() if not value)
+        missing = []
+        for name, value in required.items():
+            if name == "cast_supporting":
+                if value is None:
+                    missing.append(name)
+            elif not value:
+                missing.append(name)
+        return tuple(missing)
+
+    def digest(self) -> str:
+        heroes = ", ".join(self.heroes) if self.heroes else "-"
+        avoid = ", ".join(self.avoid) if self.avoid else "-"
+        return (
+            f"audience: {self.audience or '-'}; age: {self.age or '-'}; rating: {self.rating or '-'}; "
+            f"genre: {self.genre or '-'}; setting: {self.setting or '-'}; tone: {self.tone or '-'}; "
+            f"ending: {self.ending or '-'}; content: {self.content or '-'}; avoid: {avoid}; "
+            f"heroes: {heroes}; cast_mains: {self.cast_mains if self.cast_mains is not None else '-'}; "
+            f"cast_supporting: {self.cast_supporting if self.cast_supporting is not None else '-'}; "
+            f"reading_minutes: {self.reading_minutes or '-'}"
+        )
 
 
 @dataclass(frozen=True)
@@ -66,6 +119,8 @@ class CharacterCard:
     appearance: tuple[str, ...]
     traits: tuple[str, ...] = ()
     notes: str = ""
+    age: int | None = None
+    billing: Billing = Billing.MAIN
 
     def __post_init__(self) -> None:
         check_id("character", self.id)

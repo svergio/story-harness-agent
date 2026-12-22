@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from story_fake import StoryFake
+from story_fake import INCOMPLETE_BRIEF, StoryFake
 
 from story_harness import bible
 from story_harness.cli import main
@@ -77,6 +77,22 @@ def test_plan_then_run_with_pdf_export(clean_clone, capsys):
     (project / "story.pdf").unlink()
     assert main(["--run", project.name, "--export", "pdf"]) == 0
     assert (project / "story.pdf").is_file()
+
+
+def test_print_interviews_when_a_reader_is_provided(clean_clone):
+    fake = StoryFake(ask_on_interview=True)
+    asked: list[str] = []
+    assert main(["--print", SEED], chat_factory=fake.factory, read=lambda prompt: asked.append(prompt) or "0+") == 0
+    interviewer = fake.calls[0]
+    assert "ask_user" in interviewer.tools
+    assert asked
+
+
+def test_print_without_reader_exits_when_brief_fields_are_missing(clean_clone, capsys, monkeypatch):
+    monkeypatch.setattr("story_harness.cli.sys.stdin.isatty", lambda: False)
+    fake = StoryFake(brief=INCOMPLETE_BRIEF)
+    assert main(["--print", "лиса"], chat_factory=fake.factory) == 1
+    assert "brief.md is missing" in capsys.readouterr().out
 
 
 def test_auto_tells_the_interviewer_to_ask_only_for_missing_fields(clean_clone):

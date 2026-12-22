@@ -23,7 +23,7 @@ from story_harness.ui import Renderer, banner, role_style, show_state, status_te
 
 Read = Callable[[str], str]
 Action = Callable[..., PipelineState]
-SLOTS = ("decision", "tools", "vision", "image", "decisions")
+SLOTS = ("decision", "tools", "decision_uncensored", "tools_uncensored", "vision", "image", "decisions")
 COMMAND = re.compile(r"^/(\S+)\s*(.*)$", re.DOTALL)
 HISTORY_FILE = "story-history"
 
@@ -308,7 +308,7 @@ class ChatApp:
         for role, spec in self.config.roles.items():
             if not args or args[0] in (role, spec.model_role):
                 table.add_row(Text(role, style=role_style(role)), spec.model_role, self.config.model_for(role) or "-")
-        for slot in ("vision", "image", "decisions"):
+        for slot in ("decision_uncensored", "tools_uncensored", "vision", "image", "decisions"):
             if not args or args[0] == slot:
                 table.add_row("-", slot, getattr(self.config.models, slot) or "-")
         self.console.print(table)

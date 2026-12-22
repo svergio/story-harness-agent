@@ -12,8 +12,8 @@ from story_harness.domain import Gender, StoryProject
 from story_harness.tools import RunState, make_tool, register_tool
 
 LOCALE = "ru_RU"
-MAX_SUGGESTIONS = 20
-MAX_ATTEMPTS = 500
+MAX_SUGGESTIONS = 40
+MAX_ATTEMPTS = 2000
 
 ADJECTIVES = (
     ("Дремучий", "Дремучая", "Дремучее"),
@@ -89,7 +89,7 @@ def character_names(seed: int, count: int, gender: Gender | None = None, adult: 
         raise ValueError("Faker names exist only for male and female characters")
     fake = _faker(seed, f"characters:{gender.value if gender else 'any'}:{'adult' if adult else 'child'}")
     found: list[NameSuggestion] = []
-    prefixes: set[str] = set()
+    seen: set[str] = set()
     for _ in range(MAX_ATTEMPTS):
         if len(found) >= start + count:
             break
@@ -97,9 +97,10 @@ def character_names(seed: int, count: int, gender: Gender | None = None, adult: 
         female = picked is Gender.FEMALE
         first = fake.first_name_female() if female else fake.first_name_male()
         patronymic = (fake.middle_name_female() if female else fake.middle_name_male()) if adult else ""
-        if first[:3] in prefixes:
+        key = first.lower()
+        if key in seen:
             continue
-        prefixes.add(first[:3])
+        seen.add(key)
         found.append(NameSuggestion(first, picked, slug_id(first), f"{first} {patronymic}".strip()))
     return found[start:]
 
@@ -175,7 +176,7 @@ def _suggest_place_names(state: RunState) -> BaseTool:
 
     return make_tool(
         "suggest_place_names",
-        "Seeded fairy-tale place names (forest, river, village and more). Pick from this list instead of inventing names. "
+        "Seeded place names (forest, river, village and more). Pick from this list instead of inventing names. "
         "Each call returns new names.",
         suggest_place_names,
     )

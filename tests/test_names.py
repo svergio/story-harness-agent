@@ -40,12 +40,15 @@ def test_seeded_names_are_stable_across_processes():
 def test_names_are_gender_aware_and_unique():
     female = character_names(5, 10, Gender.FEMALE)
     assert {n.gender for n in female} == {Gender.FEMALE}
-    assert len({n.name[:3] for n in female}) == 10
+    assert len({n.name for n in female}) == 10
     adults = character_names(5, 3, Gender.MALE, adult=True)
     assert all(n.full_name.startswith(n.name + " ") and n.full_name.endswith("ич") for n in adults)
     assert character_names(5, 4, Gender.FEMALE, start=6) == female[6:10]
     with pytest.raises(ValueError):
         character_names(5, 1, Gender.NEUTER)
+    first = character_names(11, 20, Gender.FEMALE)
+    second = character_names(11, 15, Gender.FEMALE, start=20)
+    assert len({n.name for n in first + second}) == 35
 
 
 def test_place_names_follow_kind():

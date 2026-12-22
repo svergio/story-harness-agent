@@ -17,7 +17,8 @@ EXPECTED = {
     "cast-and-places",
     "location-design",
     "plot-plan",
-    "fairy-tale-write",
+    "story-write",
+    "story-craft",
     "story-critic",
     "story-fixer",
     "story-review",
@@ -73,6 +74,8 @@ def test_every_role_skill_exists_and_preloads_main_skill():
         assert role.preload and role.preload[0] == role.skills[0], name
     for name in ("writer", "fixer", "reviewer"):
         assert "story-markdown" in config.roles[name].preload
+    for name in ("planner", "writer", "critic", "fixer", "reviewer"):
+        assert "story-craft" in config.roles[name].preload
     assert "suggest_names" in config.roles["cast"].tools
 
 
@@ -82,6 +85,25 @@ def test_skill_reference_loads_by_name_only():
     assert "absentation" in library.load("plot-plan", ref="propp")
     with pytest.raises(FileNotFoundError):
         library.load("plot-plan", ref="../../story-markdown/SKILL")
+
+
+def test_story_craft_references_load():
+    library = SkillLibrary(SKILLS)
+    loaded = library.load("story-craft")
+    assert "References (load_skill with ref): scene, slop" in loaded
+    assert "yes, but" in library.load("story-craft", ref="scene")
+    assert "palpable" in library.load("story-craft", ref="slop")
+    assert "создавал атмосферу" in library.load("story-craft", ref="slop")
+
+
+def test_interview_skill_and_prompt_do_not_default_a_child_brief():
+    skill = (SKILLS / "interview-brief" / "SKILL.md").read_text(encoding="utf-8")
+    prompt = (ROOT / "src" / "story_harness" / "prompts" / "interviewer.md").read_text(encoding="utf-8")
+    blob = skill + prompt
+    assert "integer 3-12" not in blob
+    assert "Fill anything still missing with defaults: age 6" not in blob
+    assert "Do not invent" in blob or "never invent" in blob.lower() or "Do not invent a children's brief" in prompt
+    assert "rating" in skill and "genre" in skill and "cast_supporting" in skill
 
 
 def test_notice_credits_adapted_sources():

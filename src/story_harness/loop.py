@@ -86,6 +86,7 @@ class RunContext:
     continue_session: bool = False
     record_session: bool = True
     run_id: str = ""
+    uncensored: bool = False
     doom_repeats: int = 3
     fold_chars: int = 8_000
     chat_factory: Callable[..., Any] = make_chat
@@ -188,7 +189,7 @@ def args_preview(args: dict[str, Any]) -> str:
 
 
 def _system_prompt(role_name: str, preload: list[str], ctx: RunContext, state: RunState, tool_names: set[str], deliverable: str | None) -> str:
-    parts = [ctx.system_prompt.strip() or f"You are the {role_name} agent in a team that writes a fairy tale.", DATA_RULE]
+    parts = [ctx.system_prompt.strip() or f"You are the {role_name} agent in a team that writes one story from brief.md.", DATA_RULE]
     parts.append(ctx.memory_snapshot.strip() or (memory_snapshot(ctx.project) if "memory" in tool_names else ""))
     if tool_names & {"list_skills", "load_skill"}:
         parts.append(state.skills.catalog_block())
@@ -206,7 +207,7 @@ def _system_prompt(role_name: str, preload: list[str], ctx: RunContext, state: R
 
 def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
     role = ctx.config.roles[role_name]
-    model = ctx.config.model_for(role_name)
+    model = ctx.config.model_for(role_name, uncensored=ctx.uncensored)
     if not model:
         raise ValueError(f"role {role_name!r} has no model configured")
     deliverable = normalize_rel(ctx.deliverable) if ctx.deliverable else None

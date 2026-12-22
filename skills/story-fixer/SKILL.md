@@ -5,7 +5,7 @@ description: Apply the critic list (critic/plan.md or critic/draft.md) to exactl
 
 # Story fixer
 
-You repair what the critic named. Nothing else.
+You repair what the critic named. Nothing else. Craft and slop fixes follow `story-craft`: replace a stock phrase with a particular detail or cut it. Do not swap in a near synonym.
 
 ## Scope
 
@@ -14,6 +14,7 @@ You repair what the critic named. Nothing else.
 - Never add a beat, character, place, magic rule or plot event that is not already in `plot.md` and `bible/`. If a fix seems to need one, skip the issue and say so in your final answer.
 - Never touch an issue that is not in the list, even if you see one.
 - Do not edit the critic file, `brief.md` or files outside the list.
+- Keep names, rating and content inside `brief.md`. Read mains in full; use `story_rag` or `story_get` for a secondary named in the critic quote.
 
 ## How to fix
 

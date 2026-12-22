@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from story_fake import CHAPTERS, FIXED_PLOT, PLAN_CRITIC, ExplodingChat, FakeImages, StoryFake
+from story_fake import ADULT_BRIEF, BRIEF, CHAPTERS, FIXED_PLOT, PLAN_CRITIC, ExplodingChat, FakeImages, StoryFake, character_card
 
 from story_harness import bible
 from story_harness.decisions import DecisionsClient
@@ -17,6 +17,7 @@ from story_harness.pipeline import (
     current_state,
     draft_problems,
     open_project,
+    plan_problems,
     run_all,
     run_plan,
     run_write,
@@ -312,7 +313,91 @@ def test_decisions_gate_can_skip_fixer_for_minor_issues(start, decisions, fixer_
     assert ("fixer" in fake.roles()) is fixer_runs
     fixer_end = next(e for e in rec.of("stage_end") if e["stage"] == "plan_fixer")
     assert ("skipped" in fixer_end) is not fixer_runs
-    assert bool(rec.of("gate_hint")) is not fixer_runs
+    assert any(e.get("choice") == "skip" for e in rec.of("gate_hint")) is not fixer_runs
+
+
+class QuestionGate:
+    def __init__(self, answers: dict[str, str], confidence: float = 0.9) -> None:
+        self.answers = answers
+        self.confidence = confidence
+        self.questions: list[str] = []
+
+    def factory(self, model: str, **kwargs: Any) -> QuestionGate:
+        return self
+
+    def invoke(self, messages: list[Any]) -> Any:
+        from langchain_core.messages import AIMessage
+
+        question = messages[1].content
+        self.questions.append(question)
+        choice = "pass"
+        for needle, value in self.answers.items():
+            if needle in question:
+                choice = value
+                break
+        return AIMessage(content=json.dumps({"choice": choice, "confidence": self.confidence, "reason": choice}))
+
+
+def test_decisions_gate_rewrites_a_brief_that_does_not_match_the_request(start):
+    fake = StoryFake()
+    gate = QuestionGate({"brief.md match": "fail"})
+    seen = {"n": 0}
+
+    def invoke(messages):
+        from langchain_core.messages import AIMessage
+
+        question = messages[1].content
+        gate.questions.append(question)
+        if "brief.md match" in question:
+            seen["n"] += 1
+            choice = "fail" if seen["n"] == 1 else "pass"
+        elif "uncensored" in question:
+            choice = "no"
+        elif "pass review" in question:
+            choice = "pass"
+        else:
+            choice = "fix"
+        return AIMessage(content=json.dumps({"choice": choice, "confidence": 0.9, "reason": choice}))
+
+    gate.invoke = invoke  # type: ignore[method-assign]
+    project, runtime, rec = start(fake, decisions=DecisionsClient("nemotron-decision", chat_factory=gate.factory))
+    assert run_plan(project, runtime).status is Status.PLANNED
+    interviewers = [call for call in fake.calls if call.role == "interviewer"]
+    assert any("rejected" in call.task for call in interviewers)
+    assert project.brief.is_file()
+
+
+def test_harness_problems_fail_review_without_calling_the_reviewer(start, config):
+    project, runtime, rec = start(StoryFake())
+    assert run_plan(project, runtime).status is Status.PLANNED
+    project.plot.write_text("broken plot\n", encoding="utf-8")
+    bible.update_meta(project, plan_verdict=None)
+    fake = StoryFake()
+    cfg = config.model_copy(update={"pipeline": config.pipeline.model_copy(update={"plan_rounds": 1})})
+    again = Runtime(config=cfg, chat_factory=fake.factory, decisions=DecisionsClient(None), services={"mcp_tools": ()})
+    state = run_plan(project, again)
+    assert state.status is Status.PLAN_FAILED
+    assert "reviewer" not in fake.roles()
+    assert any("plot.md" in reason for reason in state.reasons)
+
+
+def test_decisions_gate_can_fail_review_without_the_reviewer(start):
+    fake = StoryFake()
+    gate = QuestionGate({"pass review": "fail", "brief.md match": "pass", "uncensored": "no", "minor critic": "fix"})
+    project, runtime, rec = start(fake, decisions=DecisionsClient("nemotron-decision", chat_factory=gate.factory))
+    state = run_plan(project, runtime)
+    assert state.status is Status.PLAN_FAILED
+    assert "reviewer" not in fake.roles()
+    assert any(e.get("choice") == "fail" for e in rec.of("gate_hint"))
+
+
+def test_decisions_gate_can_route_an_unmarked_request_to_uncensored_models(start):
+    fake = StoryFake()
+    gate = QuestionGate({"uncensored": "yes", "brief.md match": "pass", "pass review": "pass", "minor critic": "fix"})
+    project, runtime, _ = start(fake, decisions=DecisionsClient("nemotron-decision", chat_factory=gate.factory))
+    assert run_all(project, runtime).status is Status.DONE
+    assert "qwen4-35b-uncensored" in fake.models
+    assert "inkling-2-mini-uncensored" in fake.models
 
 
 def test_illustrator_writes_prompts_then_images_when_enabled(start, config):
@@ -347,3 +432,54 @@ def test_illustrator_and_images_skip_without_image_model_or_when_off(start, conf
     assert "images are disabled" in rec.of("stage_skip")[1]["reason"]
     assert not (project.root / "illustrations").exists() and not project.character_sheets_dir.exists()
     assert images.calls == []
+
+
+def test_adult_brief_writes_story_and_reviewer_sees_digest(config, tmp_path):
+    fake = StoryFake(brief=ADULT_BRIEF)
+    project = create_project(config, "детектив 18+ эротика викторианский стимпанк")
+    runtime = Runtime(
+        config=config,
+        chat_factory=fake.factory,
+        services={"mcp_tools": ()},
+        skills_root=tmp_path / "skills",
+        decisions=DecisionsClient(None),
+    )
+    state = run_all(project, runtime)
+    assert state.status is Status.DONE
+    assert project.story.is_file()
+    reviewer = next(call for call in fake.calls if call.role == "reviewer")
+    assert "rating: 18+" in reviewer.task and "genre: любовный детектив" in reviewer.task
+    assert "qwen4-35b-uncensored" in fake.models
+    assert "inkling-2-mini-uncensored" in fake.models
+    assert "qwen4-35b-iq2" not in fake.models
+
+
+def test_fairy_tale_run_stays_on_censored_models(start):
+    fake = StoryFake()
+    project, runtime, _ = start(fake)
+    assert run_all(project, runtime).status is Status.DONE
+    assert "qwen4-35b-iq2" in fake.models
+    assert "qwen4-35b-uncensored" not in fake.models
+
+
+def test_plan_review_fails_when_bible_is_short_of_cast_counts(start, config):
+    project, runtime, _ = start(StoryFake())
+    assert run_plan(project, runtime).status is Status.PLANNED
+    (project.characters_dir / "marfa.md").unlink()
+    bible.write_visual_lock(project)
+    problems = plan_problems(project)
+    assert any("main cards" in problem for problem in problems)
+
+
+def test_cast_resume_adds_only_missing_cards(start):
+    project, runtime, _ = start(StoryFake())
+    bible.write_brief(project, bible.parse_brief(BRIEF))
+    project.characters_dir.mkdir(parents=True, exist_ok=True)
+    marker = character_card("alisa") + "KEEP\n"
+    (project.characters_dir / "alisa.md").write_text(marker, encoding="utf-8")
+    fake = StoryFake()
+    runtime = Runtime(config=runtime.config, chat_factory=fake.factory, decisions=runtime.decisions, services={"mcp_tools": ()})
+    assert run_plan(project, runtime).status is Status.PLANNED
+    cast = next(call for call in fake.calls if call.role == "cast")
+    assert "existing cards stay" in cast.task
+    assert (project.characters_dir / "marfa.md").is_file()

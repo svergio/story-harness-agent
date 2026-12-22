@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "story-harness-agent"
 version = "0.1.0"
-description = "Self-contained CLI that writes fairy tales through specialist agent loops"
+description = "Self-contained CLI that writes stories from an interview brief through specialist agent loops"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

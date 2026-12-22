@@ -155,7 +155,7 @@ def test_long_tool_output_is_folded_and_recalled(make_ctx, project):
 
 
 def test_system_prompt_injects_memory_preload_and_scope(make_ctx, tmp_path):
-    for name, body in (("story-markdown", "Use ATX headings."), ("fairy-tale-write", "Write warm prose."), ("unrelated", "Never shown.")):
+    for name, body in (("story-markdown", "Use ATX headings."), ("story-write", "Write warm prose."), ("unrelated", "Never shown.")):
         folder = tmp_path / "skills" / name
         folder.mkdir(parents=True)
         (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {name} rules\n---\n{body}\n", encoding="utf-8")
@@ -167,7 +167,7 @@ def test_system_prompt_injects_memory_preload_and_scope(make_ctx, tmp_path):
     assert system.startswith("Ты пишешь сказку.")
     assert "Лиса боится воды." in system
     assert "Use ATX headings." in system
-    assert "`fairy-tale-write`" in system and "unrelated" not in system
+    assert "`story-write`" in system and "unrelated" not in system
     assert "Write scope for this run: draft.md." in system
     assert result.tool_calls[0].ok is False
 

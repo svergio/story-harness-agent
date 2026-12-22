@@ -11,6 +11,7 @@ from typing import Any, TypeVar
 import yaml
 
 from story_harness.domain import (
+    Billing,
     CharacterCard,
     CriticIssue,
     CriticReport,
@@ -27,11 +28,12 @@ from story_harness.domain import (
     Verdict,
 )
 from story_harness.skills import parse_frontmatter
-from story_harness.textutil import extract_json
+from story_harness.textutil import extract_json, wpm_for_age
 
 STYLE_ID = "style"
 VISUAL_LOCK_INTRO = "Copy these lines verbatim into every image prompt. Never paraphrase, translate or reorder them."
 CHAPTER_WORD = {"ru": "Глава", "uk": "Розділ", "en": "Chapter", "de": "Kapitel", "fr": "Chapitre", "es": "Capítulo"}
+TARGET_WORDS = re.compile(r"^target_words:\s*\d+\s*$", re.MULTILINE)
 
 HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 SECTION = re.compile(r"^##\s+(.*?)\s*$")
@@ -108,6 +110,8 @@ def render_character(card: CharacterCard) -> str:
         "name": card.name,
         "role": card.role,
         "gender": card.gender.value,
+        "age": card.age,
+        "billing": card.billing.value,
         "appearance": list(card.appearance),
         "traits": list(card.traits),
     }
@@ -121,6 +125,9 @@ def parse_character(text: str) -> CharacterCard:
     gender = str(meta["gender"]).strip().lower()
     if gender not in {g.value for g in Gender}:
         raise ValueError(f"character gender must be male, female or neuter, got {gender!r}")
+    billing = str(meta.get("billing") or Billing.MAIN.value).strip().lower()
+    if billing not in {b.value for b in Billing}:
+        raise ValueError(f"character billing must be main or supporting, got {billing!r}")
     return CharacterCard(
         id=str(meta["id"]).strip(),
         name=str(meta["name"]).strip(),
@@ -129,6 +136,8 @@ def parse_character(text: str) -> CharacterCard:
         appearance=_tokens(meta["appearance"]),
         traits=_tokens(meta.get("traits")),
         notes=body,
+        age=_optional_int(meta.get("age")),
+        billing=Billing(billing),
     )
 
 
@@ -152,30 +161,74 @@ def parse_place(text: str) -> PlaceCard:
     )
 
 
+def target_words(brief: StoryBrief) -> int | None:
+    if not brief.reading_minutes or not brief.age:
+        return None
+    return round(brief.reading_minutes * wpm_for_age(brief.age))
+
+
 def render_brief(brief: StoryBrief) -> str:
     meta = {
         "language": brief.language,
+        "audience": brief.audience,
         "age": brief.age,
+        "rating": brief.rating,
+        "genre": brief.genre,
+        "setting": brief.setting,
         "reading_minutes": brief.reading_minutes,
         "tone": brief.tone,
         "heroes": list(brief.heroes),
+        "cast_mains": brief.cast_mains,
+        "cast_supporting": brief.cast_supporting,
         "ending": brief.ending,
+        "content": brief.content,
+        "avoid": list(brief.avoid) if brief.avoid else None,
     }
     heading = "Бриф" if brief.language == "ru" else "Brief"
-    return f"{_frontmatter(meta)}\n# {heading}\n\n{brief.prompt.strip()}\n"
+    body = brief.prompt.strip()
+    words = target_words(brief)
+    if words is not None:
+        body = f"{body}\n\ntarget_words: {words}" if body else f"target_words: {words}"
+    return f"{_frontmatter(meta)}\n# {heading}\n\n{body}\n"
 
 
 def parse_brief(text: str) -> StoryBrief:
     meta, _, body = _split(text)
+    heroes = _tokens(meta.get("heroes"))
+    cast_mains = _optional_int(meta.get("cast_mains"))
+    if cast_mains is None and heroes:
+        cast_mains = len(heroes)
     return StoryBrief(
-        prompt=body,
+        prompt=TARGET_WORDS.sub("", body).strip(),
         age=_optional_int(meta.get("age")),
         reading_minutes=_optional_int(meta.get("reading_minutes")),
         tone=str(meta["tone"]).strip() if meta.get("tone") else None,
-        heroes=_tokens(meta.get("heroes")),
+        heroes=heroes,
         ending=str(meta["ending"]).strip() if meta.get("ending") else None,
         language=str(meta.get("language") or "ru").strip(),
+        audience=str(meta["audience"]).strip() if meta.get("audience") else None,
+        rating=str(meta["rating"]).strip() if meta.get("rating") else None,
+        genre=str(meta["genre"]).strip() if meta.get("genre") else None,
+        setting=str(meta["setting"]).strip() if meta.get("setting") else None,
+        content=str(meta["content"]).strip() if meta.get("content") else None,
+        avoid=_tokens(meta.get("avoid")),
+        cast_mains=cast_mains,
+        cast_supporting=_optional_int(meta.get("cast_supporting")),
     )
+
+
+def style_for_brief(brief: StoryBrief | None) -> tuple[str, ...]:
+    if brief is None:
+        return ("story illustration",)
+    genre = (brief.genre or "").lower()
+    setting = (brief.setting or "").strip()
+    if "сказк" in genre or "fairy" in genre:
+        return ("children's book illustration", "soft watercolor", "warm light")
+    tokens = [f"{brief.genre or 'story'} illustration"]
+    if setting:
+        tokens.append(setting)
+    tokens.append("cinematic lighting")
+    return tuple(tokens)
 
 
 def chapter_word(language: str) -> str:

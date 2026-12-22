@@ -1,6 +1,6 @@
 # story-harness-agent
 
-A self-contained command-line harness where nine specialist agents write a fairy tale together. An interviewer collects the brief, then the team plans the plot and the places before a single line of prose exists. A critic attacks every plan and draft, a fixer patches exactly what the critic named, and a reviewer gates each phase. The story is written only after the draft passes.
+A self-contained command-line harness where nine specialist agents write a story together. An interviewer fills an adaptive brief, then the team plans the plot and the places before a single line of prose exists. A critic attacks every plan and draft, a fixer patches exactly what the critic named, and a reviewer gates each phase against that brief. The story is written only after the draft passes.
 
 Everything runs locally except the model calls: the agent loop, tools, skills, story RAG, memory, session archive and the `sequentialthinking` tool all live in this repo. Point it at any OpenAI-compatible chat endpoint and run `story`.
 
@@ -48,15 +48,17 @@ Models come from that YAML:
 models:
   decision: qwen4-35b-iq2      # invent and judge: interview, cast, places, critic, review, prose
   tools: inkling-2-mini        # planner, fixer, illustrator
+  decision_uncensored: qwen4-35b-uncensored
+  tools_uncensored: inkling-2-mini-uncensored
   vision: qwen25-vl-7b         # optional illustration check
   image: qwen-image-turbo      # character sheets and scenes
-  decisions: nemotron-decision # cheap gates (skip a fixer pass for minor issues)
+  decisions: nemotron-decision # cheap gates: brief match, uncensored route, skip fixer, fail review
   embeddings:
     backend: st                # st | remote | none
     model: sentence-transformers/all-MiniLM-L6-v2
 ```
 
-`available:` lists the model ids you can switch to from the chat with `/model`. Each role picks a slot with `model_role`, or pins its own id with `model:`.
+`available:` lists the model ids you can switch to from the chat with `/model`. Each role picks a slot with `model_role`, or pins its own id with `model:`. When the request or `brief.md` is `18+` or asks for erotica, decision roles use `decision_uncensored` and tools roles use `tools_uncensored`.
 
 Environment overrides win over YAML:
 
@@ -64,9 +66,11 @@ Environment overrides win over YAML:
 | --- | --- |
 | `LOCAL_DECISION_MODEL` | `models.decision` |
 | `LOCAL_TOOLS_MODEL` | `models.tools` |
+| `LOCAL_DECISION_UNCENSORED_MODEL` | `models.decision_uncensored` |
+| `LOCAL_TOOLS_UNCENSORED_MODEL` | `models.tools_uncensored` |
 | `LOCAL_VLM_MODEL` | `models.vision` |
 | `DECISIONS_MODEL` | `models.decisions` |
-| `DECISIONS_ENABLED=0` | turns the decisions gate off |
+| `DECISIONS_ENABLED=0` | turns the decisions gates off |
 | `STORIES_DIR`, `STORY_RAG_DB`, `AGENT_SESSIONS_DB` | storage paths |
 
 Other YAML knobs: `pipeline.plan_rounds` and `pipeline.draft_rounds` (review retries), `pipeline.images`, `pipeline.image_size`, `pipeline.vision_check`, and `export.font` (a TTF used for PDF export).
@@ -77,7 +81,7 @@ Phase 0 is the interview. Phase 1 plans plot and places with no prose. Phase 2 w
 
 | role | writes | job |
 | --- | --- | --- |
-| interviewer | `brief.md` | asks the reader for age, length, tone, heroes and ending; the only role that talks to a human |
+| interviewer | `brief.md` | extracts the request, asks only for missing brief fields; the only role that talks to a human |
 | cast | `bible/characters/*.md`, `bible/visual-lock.md` | character cards with Faker `ru_RU` names and locked appearance tokens |
 | locator | `bible/places/*.md` | place cards with mood and sensory details |
 | planner | `plot.md`, `locations.md` | chapters and beats, each beat tied to a place |
@@ -149,7 +153,7 @@ story                                  # interactive chat
 story --plan "сказка про лису"         # interview, plot and places, then stop
 story --run <slug>                     # continue a saved story into writing
 story --auto "сказка про лису"         # full run, asks only for missing brief fields
-story --print "сказка про лису"        # one-shot, no TUI, never asks
+story --print "сказка про лису"        # one-shot, no TUI; interviews when the request is incomplete
 story --run <slug> --export pdf        # finish if needed, then export
 ```
 
@@ -180,7 +184,7 @@ Type a tale idea as plain text to start one, or use a slash command. Tab complet
 
 ## Images
 
-Off by default. Set `pipeline.images: true` and `models.image`. After the illustrator writes `illustrations/prompts.md`, the images step draws one character sheet per character (style tokens plus the character's visual-lock tokens, verbatim) into `character-sheets/<id>.png`, then one picture per prompt into `illustrations/NN.png`. With `models.vision` set and `pipeline.vision_check: true`, a vision model is asked whether each picture shows the locked tokens; a mismatch regenerates the picture once. Existing pictures are kept, so a rerun only draws what is missing.
+Off by default. Set `pipeline.images: true` and `models.image`. After the illustrator writes `illustrations/prompts.md`, the images step draws character sheets for every main, and for a secondary only if that id appears in a scene prompt, into `character-sheets/<id>.png`, then one picture per prompt into `illustrations/NN.png`. With `models.vision` set and `pipeline.vision_check: true`, a vision model is asked whether each picture shows the locked tokens; a mismatch regenerates the picture once. Existing pictures are kept, so a rerun only draws what is missing.
 
 ## MCP tools
 
@@ -219,6 +223,7 @@ Tests run against a fake LLM and never touch the network.
 - [Faker](https://github.com/joke2k/faker) for seeded Russian names.
 - [obsidian-skills](https://github.com/obsidianmd/obsidian-skills) (MIT): `skills/story-markdown` is adapted from its `obsidian-markdown` skill.
 - [story-skills](https://github.com/danjdewhurst/story-skills) (MIT): ideas for the critic, fixer, writer and memory skills.
+- `skills/story-craft`: scene craft and anti-slop rules, restated from public craft notes (see `skills/NOTICE.md`).
 - [Pi](https://github.com/earendil-works/pi): inspiration for the terminal UX. Not a dependency.
 
 See `skills/NOTICE.md` for details. Licensed under MIT, see `LICENSE`.

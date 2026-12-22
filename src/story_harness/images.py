@@ -71,11 +71,19 @@ def scene_path(project: StoryProject, number: int) -> Path:
 def image_jobs(project: StoryProject) -> list[ImageJob]:
     lock = bible.read_visual_lock(project) if project.visual_lock.is_file() else {}
     style = lock.pop(bible.STYLE_ID, DEFAULT_STYLE)
+    scenes = read_scenes(project)
+    scene_chars = {cid for scene in scenes for cid in scene.characters}
+    billing = {}
+    try:
+        billing = {card.id: card.billing.value for card in bible.read_characters(project)}
+    except (OSError, ValueError):
+        billing = {}
     jobs = [
         ImageJob("sheet", cid, f"{style}, {tokens}, {SHEET_SUFFIX}", project.character_sheets_dir / f"{cid}.png", (tokens,))
         for cid, tokens in lock.items()
+        if billing.get(cid, "main") != "supporting" or cid in scene_chars
     ]
-    for number, scene in enumerate(read_scenes(project), 1):
+    for number, scene in enumerate(scenes, 1):
         tokens = tuple(lock[c] for c in scene.characters if c in lock)
         jobs.append(ImageJob("scene", scene.id, scene.prompt, scene_path(project, number), tokens))
     return jobs
