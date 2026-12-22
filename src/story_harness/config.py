@@ -24,8 +24,8 @@ class _Strict(BaseModel):
 
 
 class EmbeddingsConfig(_Strict):
-    backend: Literal["st", "remote"] = "st"
-    model: str
+    backend: Literal["st", "remote", "none"] = "st"
+    model: str = ""
 
 
 class ModelsConfig(_Strict):

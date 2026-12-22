@@ -12,10 +12,14 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+from story_harness import mcp_client  # noqa: F401
+from story_harness.archive import archive_run
 from story_harness.config import StoryConfig, project_root
 from story_harness.domain import StoryProject
 from story_harness.llm import make_chat, message_text
 from story_harness.long_read import FoldStore
+from story_harness.memory import memory_snapshot
+from story_harness.rag import reindex_after_write
 from story_harness.session import SessionLog
 from story_harness.skills import SkillLibrary
 from story_harness.tools import TOOL_ERROR, RunState, build_tools, normalize_rel, tool_error, wrap, write_story_file
@@ -116,7 +120,7 @@ def _unfence(text: str) -> str:
 
 def _system_prompt(role_name: str, preload: list[str], ctx: RunContext, state: RunState, tool_names: set[str], deliverable: str | None) -> str:
     parts = [ctx.system_prompt.strip() or f"You are the {role_name} agent in a team that writes a fairy tale.", DATA_RULE]
-    parts.append(ctx.memory_snapshot.strip())
+    parts.append(ctx.memory_snapshot.strip() or (memory_snapshot(ctx.project) if "memory" in tool_names else ""))
     if tool_names & {"list_skills", "load_skill"}:
         parts.append(state.skills.catalog_block())
     parts.append(state.skills.preload_block(preload))
@@ -232,6 +236,9 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
 
     if ctx.record_session:
         session.append(role_name, new, run_id=ctx.run_id, meta={"model": model, "stop_reason": stop.value, "landed": landed})
+        archive_run(ctx.config, ctx.services, ctx.project.slug, role_name, ctx.run_id, new)
+    if state.written:
+        reindex_after_write(ctx.config, ctx.services, ctx.project)
     return RunResult(
         role=role_name,
         model=model,

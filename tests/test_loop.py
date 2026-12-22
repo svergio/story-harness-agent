@@ -48,7 +48,8 @@ def test_writer_landing_asks_for_document(make_ctx, project):
     assert result.landed and result.delivered
     assert result.files_written == ["draft.md"]
     assert project.draft.read_text(encoding="utf-8") == document + "\n"
-    assert {"story_rag", "memory", "session_search"} <= set(result.skipped_tools)
+    assert not {"story_rag", "memory", "session_search"} & set(result.skipped_tools)
+    assert "mcp" in result.skipped_tools
 
 
 def test_budget_exhausted_lands_with_tools_disabled(make_ctx, config):

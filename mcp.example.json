@@ -4,10 +4,15 @@
   "_examples": {
     "search": {
       "command": "uvx",
-      "args": ["your-search-mcp-server"],
+      "args": [
+        "your-search-mcp-server"
+      ],
       "env": {
         "SEARCH_URL": "<your-search-endpoint>"
       }
+    },
+    "remote": {
+      "url": "https://<your-mcp-host>/mcp"
     }
   }
 }

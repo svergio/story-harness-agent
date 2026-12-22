@@ -118,16 +118,16 @@ def test_wrap_returns_tool_error():
 
 def test_build_tools_skips_unknown_and_accepts_registered(monkeypatch, config, project, tmp_path):
     state = RunState(role="writer", config=config, project=project, skills=SkillLibrary(tmp_path))
-    rag = StructuredTool.from_function(func=lambda query: f"hit:{query}", name="story_rag", description="search")
-    tools, skipped = build_tools(["read_file", "story_rag", "ask_user", "mcp__search"], state)
+    lookup = StructuredTool.from_function(func=lambda query: f"hit:{query}", name="web_lookup", description="search")
+    tools, skipped = build_tools(["read_file", "web_lookup", "ask_user", "mcp__search"], state)
     assert [t.name for t in tools] == ["read_file"]
-    assert skipped == ["story_rag", "ask_user", "mcp__search"]
+    assert skipped == ["web_lookup", "ask_user", "mcp__search"]
 
-    monkeypatch.setitem(TOOL_FACTORIES, "story_rag", lambda s: rag)
-    monkeypatch.setitem(TOOL_FACTORIES, "mcp__search", lambda s: [rag])
+    monkeypatch.setitem(TOOL_FACTORIES, "web_lookup", lambda s: lookup)
+    monkeypatch.setitem(TOOL_FACTORIES, "mcp__search", lambda s: [lookup])
     state.ask_user = lambda q: "семь лет"
-    tools, skipped = build_tools(["story_rag", "ask_user", "mcp__search"], state)
-    assert [t.name for t in tools] == ["story_rag", "ask_user"]
+    tools, skipped = build_tools(["web_lookup", "ask_user", "mcp__search"], state)
+    assert [t.name for t in tools] == ["web_lookup", "ask_user"]
     assert skipped == []
     assert tools[1].invoke({"question": "Возраст?"}) == "семь лет"
 

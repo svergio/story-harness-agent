@@ -33,28 +33,28 @@ roles:
     skills: [interview-brief, story-memory]
     model_role: decision
   cast:
-    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board]
+    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
     skills: [cast-and-places, illustration-lock, story-markdown]
     model_role: tools
   locator:
-    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board]
+    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
     skills: [cast-and-places, location-design, story-markdown]
     model_role: tools
   planner:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 30
     max_tokens: 6144
     timeout_sec: 1200
     skills: [plot-plan, location-design, story-markdown]
     model_role: decision
   critic:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
@@ -77,7 +77,7 @@ roles:
     preload: [story-markdown]
     model_role: decision
   writer:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 40
     max_tokens: 8192
     timeout_sec: 1800

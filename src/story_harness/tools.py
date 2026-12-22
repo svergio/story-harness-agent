@@ -62,7 +62,7 @@ def wrap(fn: Callable[..., Any]) -> Callable[..., str]:
     return inner
 
 
-def make_tool(name: str, description: str, fn: Callable[..., Any], args_schema: type[BaseModel] | None = None) -> BaseTool:
+def make_tool(name: str, description: str, fn: Callable[..., Any], args_schema: type[BaseModel] | dict[str, Any] | None = None) -> BaseTool:
     return StructuredTool.from_function(func=wrap(fn), name=name, description=description, args_schema=args_schema)
 
 

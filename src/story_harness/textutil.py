@@ -9,6 +9,7 @@ THINK_UNCLOSED = re.compile(r"<think>.*", re.DOTALL | re.IGNORECASE)
 JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 SENTENCE_END = re.compile(r"[.!?…]+\s*")
 EDGE_PUNCT = re.compile(r"^[\W_]+|[\W_]+$")
+WORD = re.compile(r"\w+", re.UNICODE)
 
 
 def strip_think(text: str | None) -> tuple[str, list[str]]:
@@ -43,6 +44,13 @@ def extract_json(text: str | None) -> Any | None:
         return json.loads(block)
     except json.JSONDecodeError:
         return None
+
+
+def fts_query(text: str | None, max_terms: int = 12) -> str:
+    tokens = [t.lower() for t in WORD.findall(text or "") if len(t) > 1][:max_terms]
+    # Crude stem for Russian inflection: match by prefix without the last two letters.
+    terms = [f'"{t[: max(3, len(t) - 2)]}"*' if len(t) > 4 else f'"{t}"' for t in tokens]
+    return " OR ".join(dict.fromkeys(terms))
 
 
 def words(text: str | None) -> list[str]:

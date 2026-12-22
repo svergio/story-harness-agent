@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage
 
-from story_harness.config import StoryConfig, load_config
+from story_harness.config import EmbeddingsConfig, StoryConfig, load_config
 from story_harness.domain import StoryProject
 from story_harness.loop import RunContext
 
@@ -45,8 +45,10 @@ class _Bound:
 
 
 @pytest.fixture
-def config() -> StoryConfig:
-    return load_config(ROOT / "config" / "story.example.yaml", env={}, root=ROOT)
+def config(tmp_path: Path) -> StoryConfig:
+    loaded = load_config(ROOT / "config" / "story.example.yaml", env={}, root=tmp_path)
+    models = loaded.models.model_copy(update={"embeddings": EmbeddingsConfig(backend="none")})
+    return loaded.model_copy(update={"models": models})
 
 
 @pytest.fixture
@@ -62,6 +64,7 @@ def make_ctx(config: StoryConfig, project: StoryProject, tmp_path: Path):
             return chat
 
         kwargs.setdefault("config", config)
+        kwargs.setdefault("services", {"mcp_tools": ()})
         return RunContext(project=project, chat_factory=factory, skills_root=tmp_path / "skills", **kwargs)
 
     return build
