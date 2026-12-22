@@ -12,7 +12,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
-from story_harness import mcp_client  # noqa: F401
+from story_harness import mcp_client, names  # noqa: F401
 from story_harness.archive import archive_run
 from story_harness.config import StoryConfig, project_root
 from story_harness.domain import StoryProject
