@@ -161,10 +161,10 @@ def _list_skills(state: RunState) -> BaseTool:
 
 @register_tool("load_skill")
 def _load_skill(state: RunState) -> BaseTool:
-    def load_skill(name: str) -> str:
-        return state.skills.load(name)
+    def load_skill(name: str, ref: str = "") -> str:
+        return state.skills.load(name, ref=ref)
 
-    return make_tool("load_skill", "Load the full instructions of one skill by name.", load_skill)
+    return make_tool("load_skill", "Load the full instructions of one skill by name. Pass ref to read one of the skill's listed references.", load_skill)
 
 
 @register_tool("plan_board")

@@ -59,10 +59,25 @@ class SkillLibrary:
         available = ", ".join(skill.name for skill in self.list()) or "none"
         raise FileNotFoundError(f"unknown skill {wanted!r}; available: {available}")
 
-    def load(self, name: str, max_chars: int = 24_000) -> str:
+    def references(self, name: str) -> list[str]:
+        folder = self.get(name).path.parent / "references"
+        return sorted(p.stem for p in folder.glob("*.md") if p.resolve().parent == folder.resolve()) if folder.is_dir() else []
+
+    def load(self, name: str, max_chars: int = 24_000, ref: str = "") -> str:
         skill = self.get(name)
-        _, body = parse_frontmatter(skill.path.read_text(encoding="utf-8", errors="replace"))
-        text = f"# Skill `{skill.name}`\n\n{body.strip()}\n"
+        ref = (ref or "").strip()
+        if ref:
+            refs = self.references(name)
+            if ref not in refs:
+                raise FileNotFoundError(f"skill {skill.name!r} has no reference {ref!r}; available: {', '.join(refs) or 'none'}")
+            body = (skill.path.parent / "references" / f"{ref}.md").read_text(encoding="utf-8", errors="replace")
+            text = f"# Skill `{skill.name}` reference `{ref}`\n\n{body.strip()}\n"
+        else:
+            _, body = parse_frontmatter(skill.path.read_text(encoding="utf-8", errors="replace"))
+            text = f"# Skill `{skill.name}`\n\n{body.strip()}\n"
+            refs = self.references(name)
+            if refs:
+                text += f"\nReferences (load_skill with ref): {', '.join(refs)}\n"
         if len(text) > max_chars:
             text = text[: max_chars - 40].rstrip() + "\n\n[skill truncated]\n"
         return text

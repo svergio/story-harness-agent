@@ -31,42 +31,47 @@ roles:
     max_tokens: 2048
     timeout_sec: 600
     skills: [interview-brief, story-memory]
+    preload: [interview-brief]
     model_role: decision
   cast:
-    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
+    tools: [suggest_names, sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
-    skills: [cast-and-places, illustration-lock, story-markdown]
+    skills: [cast-and-places, illustration-lock, story-markdown, story-memory]
+    preload: [cast-and-places]
     model_role: tools
   locator:
-    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
+    tools: [suggest_place_names, sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
-    skills: [cast-and-places, location-design, story-markdown]
+    skills: [location-design, cast-and-places, story-markdown, story-memory]
+    preload: [location-design]
     model_role: tools
   planner:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 30
     max_tokens: 6144
     timeout_sec: 1200
-    skills: [plot-plan, location-design, story-markdown]
+    skills: [plot-plan, location-design, story-markdown, story-memory]
+    preload: [plot-plan]
     model_role: decision
   critic:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
-    skills: [story-critic, story-markdown]
+    skills: [story-critic, story-markdown, story-memory]
+    preload: [story-critic]
     model_role: tools
   fixer:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file]
     max_steps: 30
     max_tokens: 8192
     timeout_sec: 1200
-    skills: [story-fixer, story-markdown]
-    preload: [story-markdown]
+    skills: [story-fixer, story-markdown, story-memory]
+    preload: [story-fixer, story-markdown]
     model_role: decision
   reviewer:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, list_skills, load_skill, write_file, read_file]
@@ -74,7 +79,7 @@ roles:
     max_tokens: 4096
     timeout_sec: 900
     skills: [story-review, story-markdown]
-    preload: [story-markdown]
+    preload: [story-review, story-markdown]
     model_role: decision
   writer:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
@@ -82,7 +87,7 @@ roles:
     max_tokens: 8192
     timeout_sec: 1800
     skills: [fairy-tale-write, story-markdown, story-memory]
-    preload: [story-markdown]
+    preload: [fairy-tale-write, story-markdown]
     model_role: decision
   illustrator:
     tools: [story_get, memory, list_skills, load_skill, write_file, read_file]
@@ -90,4 +95,5 @@ roles:
     max_tokens: 2048
     timeout_sec: 1200
     skills: [illustration-lock]
+    preload: [illustration-lock]
     model_role: image
