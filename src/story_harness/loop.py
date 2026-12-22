@@ -42,6 +42,9 @@ CONTINUE_PROMPT = (
 )
 MAX_CONTINUATIONS = 2
 OUTER_FENCE = re.compile(r"\A```[\w-]*\n(.*)\n```\s*\Z", re.DOTALL)
+MIN_DOCUMENT_CHARS = 40
+LONG_REPLY_CHARS = 800
+ARGS_PREVIEW_CHARS = 80
 
 
 class StopReason(str, Enum):
@@ -148,6 +151,23 @@ def _unfence(text: str) -> str:
     return match.group(1).strip() if match else text.strip()
 
 
+def _is_document(text: str) -> bool:
+    body = _unfence(text)
+    if len(body) >= LONG_REPLY_CHARS:
+        return True
+    return len(body) >= MIN_DOCUMENT_CHARS and body.startswith(("#", "---"))
+
+
+def args_preview(args: dict[str, Any]) -> str:
+    parts = []
+    for key, value in args.items():
+        shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+        shown = " ".join(shown.split())
+        parts.append(f"{key}={shown[:40] + '...' if len(shown) > 40 else shown}")
+    preview = ", ".join(parts)
+    return preview[: ARGS_PREVIEW_CHARS - 3] + "..." if len(preview) > ARGS_PREVIEW_CHARS else preview
+
+
 def _system_prompt(role_name: str, preload: list[str], ctx: RunContext, state: RunState, tool_names: set[str], deliverable: str | None) -> str:
     parts = [ctx.system_prompt.strip() or f"You are the {role_name} agent in a team that writes a fairy tale.", DATA_RULE]
     parts.append(ctx.memory_snapshot.strip() or (memory_snapshot(ctx.project) if "memory" in tool_names else ""))
@@ -182,14 +202,32 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
     tools, skipped = build_tools([*role.tools, "recall"], state)
     by_name = {tool.name: tool for tool in tools}
     runtime = ctx.config.runtime
-    llm = ctx.chat_factory(
-        model,
-        max_tokens=role.max_tokens,
-        timeout=role.timeout_sec,
-        base_url=runtime.llm_base_url,
-        api_key=runtime.llm_api_key,
-    )
     system = SystemMessage(content=_system_prompt(role_name, role.preload, ctx, state, set(by_name), deliverable))
+    try:
+        llm = ctx.chat_factory(
+            model,
+            max_tokens=role.max_tokens,
+            timeout=role.timeout_sec,
+            base_url=runtime.llm_base_url,
+            api_key=runtime.llm_api_key,
+        )
+        acting = llm.bind_tools(tools) if tools else llm
+        final = llm.bind_tools(tools, tool_choice="none") if tools else llm
+    except Exception as exc:  # noqa: BLE001
+        return RunResult(
+            role=role_name,
+            model=model,
+            text="",
+            stop_reason=StopReason.ERROR,
+            landed=False,
+            delivered=False,
+            tool_calls=[],
+            files_written=[],
+            thoughts=[],
+            skipped_tools=skipped,
+            messages=[system, HumanMessage(content=task)],
+            error=tool_error(exc),
+        )
     session = SessionLog(ctx.project.session_log)
     prior = session.load(role_name) if ctx.continue_session else []
     new: list[BaseMessage] = [HumanMessage(content=task)]
@@ -201,8 +239,6 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
     error: str | None = None
     stop: StopReason | None = None
     deadline = time.monotonic() + role.timeout_sec
-    acting = llm.bind_tools(tools) if tools else llm
-    final = llm.bind_tools(tools, tool_choice="none") if tools else llm
     head = [system, *prior]
 
     def emit(event: str, **data: Any) -> None:
@@ -227,6 +263,9 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
             stop, error = StopReason.ERROR, tool_error(exc)
             break
         if not reply.tool_calls:
+            if deliverable and deliverable not in state.written and _is_document(text):
+                write_story_file(state, deliverable, _unfence(text) + "\n")
+                emit("adopt", path=deliverable)
             stop = StopReason.DONE if delivered() else StopReason.NO_DELIVERABLE
             break
         for call in reply.tool_calls:
@@ -235,7 +274,7 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
                 output = BUDGET_MSG
             else:
                 steps += 1
-                emit("tool", tool=name)
+                emit("tool", tool=name, args=args_preview(args))
                 output = _run_tool(by_name.get(name), name, args, by_name)
                 calls.append(ToolCallRecord(name=name, args=args, ok=not output.startswith(TOOL_ERROR)))
                 signatures.append(_signature(name, args))

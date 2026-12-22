@@ -52,6 +52,34 @@ def test_writer_landing_asks_for_document(make_ctx, project):
     assert "mcp" in result.skipped_tools
 
 
+def test_document_in_final_reply_is_adopted_without_landing(make_ctx, project):
+    document = "# Лиса и звёзды\n\n## Глава 1\n\nЖила-была лиса Алиса, и звёзды светили ей каждую ночь."
+    chat = ScriptedChat([think(1, False), AIMessage(content=f"```markdown\n{document}\n```")])
+    events = []
+    result = run_agent_loop("writer", "Напиши черновик.", make_ctx(chat, deliverable="draft.md", on_event=events.append))
+
+    assert len(chat.calls) == 2
+    assert result.stop_reason is StopReason.DONE
+    assert result.delivered and not result.landed
+    assert project.draft.read_text(encoding="utf-8") == document + "\n"
+    assert [e["path"] for e in events if e["event"] == "adopt"] == ["draft.md"]
+    tool_event = next(e for e in events if e["event"] == "tool")
+    assert tool_event["tool"] == "sequentialthinking" and "thought=шаг 1" in tool_event["args"]
+
+
+def test_chat_construction_error_is_returned_not_raised(make_ctx):
+    def broken(model, **kwargs):
+        raise RuntimeError("LLM_BASE_URL is not set")
+
+    ctx = make_ctx(ScriptedChat([]))
+    ctx.chat_factory = broken
+    result = run_agent_loop("writer", "Пиши.", ctx)
+
+    assert result.stop_reason is StopReason.ERROR
+    assert "LLM_BASE_URL is not set" in result.error
+    assert not result.delivered and result.tool_calls == []
+
+
 def test_budget_exhausted_lands_with_tools_disabled(make_ctx, config):
     roles = dict(config.roles)
     roles["writer"] = roles["writer"].model_copy(update={"max_steps": 2})
