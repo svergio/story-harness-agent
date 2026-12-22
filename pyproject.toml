@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "story-harness-agent"
+version = "0.1.0"
+description = "Self-contained CLI that writes fairy tales through specialist agent loops"
+requires-python = ">=3.11"
+dependencies = [
+    "openai",
+    "langchain-openai",
+    "langgraph",
+    "langchain",
+    "rich",
+    "prompt_toolkit",
+    "faker",
+    "pyyaml",
+    "python-dotenv",
+    "pydantic>=2",
+    "markdown",
+]
+
+[project.optional-dependencies]
+rag = ["sentence-transformers"]
+pdf = ["xhtml2pdf"]
+mcp = ["mcp"]
+dev = ["pytest"]
+
+[project.scripts]
+story = "story_harness.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

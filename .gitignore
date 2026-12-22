@@ -1,0 +1,13 @@
+.venv/
+.env
+mcp.json
+config/story.yaml
+data/*.db
+data/*.db-*
+stories/*
+!stories/.gitkeep
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/

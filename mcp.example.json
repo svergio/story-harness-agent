@@ -1,0 +1,13 @@
+{
+  "_comment": "Copy to mcp.json and move entries from _examples into mcpServers. Story writing works without any server.",
+  "mcpServers": {},
+  "_examples": {
+    "search": {
+      "command": "uvx",
+      "args": ["your-search-mcp-server"],
+      "env": {
+        "SEARCH_URL": "<your-search-endpoint>"
+      }
+    }
+  }
+}

@@ -1,0 +1,90 @@
+models:
+  decision: qwen4-35b-iq2
+  tools: inkling-2-mini
+  vision: qwen25-vl-7b
+  image: qwen-image-turbo
+  decisions: nemotron-decision
+  embeddings:
+    backend: st
+    model: sentence-transformers/all-MiniLM-L6-v2
+
+available:
+  chat:
+    - inkling-2-mini
+    - inkling-2-mini-uncensored
+    - qwen4-35b-iq2
+    - qwen4-35b-uncensored
+    - qwen4-coder
+    - qwen25-vl-7b
+  image:
+    - comfy-qwen-image
+    - comfy-sdxl-anime
+    - qwen-image-turbo
+    - sdxl-anime
+  decisions:
+    - nemotron-decision
+
+roles:
+  interviewer:
+    tools: [ask_user, sequentialthinking, memory, session_search, list_skills, load_skill, write_file]
+    max_steps: 20
+    max_tokens: 2048
+    timeout_sec: 600
+    skills: [interview-brief, story-memory]
+    model_role: decision
+  cast:
+    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board]
+    max_steps: 24
+    max_tokens: 4096
+    timeout_sec: 900
+    skills: [cast-and-places, illustration-lock, story-markdown]
+    model_role: tools
+  locator:
+    tools: [sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board]
+    max_steps: 24
+    max_tokens: 4096
+    timeout_sec: 900
+    skills: [cast-and-places, location-design, story-markdown]
+    model_role: tools
+  planner:
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board]
+    max_steps: 30
+    max_tokens: 6144
+    timeout_sec: 1200
+    skills: [plot-plan, location-design, story-markdown]
+    model_role: decision
+  critic:
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file]
+    max_steps: 24
+    max_tokens: 4096
+    timeout_sec: 900
+    skills: [story-critic, story-markdown]
+    model_role: tools
+  fixer:
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file]
+    max_steps: 30
+    max_tokens: 8192
+    timeout_sec: 1200
+    skills: [story-fixer, story-markdown]
+    model_role: decision
+  reviewer:
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, list_skills, load_skill, write_file, read_file]
+    max_steps: 16
+    max_tokens: 4096
+    timeout_sec: 900
+    skills: [story-review, story-markdown]
+    model_role: decision
+  writer:
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board]
+    max_steps: 40
+    max_tokens: 8192
+    timeout_sec: 1800
+    skills: [fairy-tale-write, story-markdown, story-memory]
+    model_role: decision
+  illustrator:
+    tools: [story_get, memory, list_skills, load_skill, write_file, read_file]
+    max_steps: 16
+    max_tokens: 2048
+    timeout_sec: 1200
+    skills: [illustration-lock]
+    model_role: image
