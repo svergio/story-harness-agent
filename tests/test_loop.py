@@ -144,6 +144,37 @@ def test_system_prompt_injects_memory_preload_and_scope(make_ctx, tmp_path):
     assert result.tool_calls[0].ok is False
 
 
+def cut(text: str) -> AIMessage:
+    return AIMessage(content=text, response_metadata={"finish_reason": "length"})
+
+
+def test_length_cut_final_reply_is_continued_and_concatenated(make_ctx):
+    chat = ScriptedChat([cut("Жила-была ли"), cut("са Алиса. "), AIMessage(content="Конец.", response_metadata={"finish_reason": "stop"})])
+    result = run_agent_loop("critic", "Расскажи.", make_ctx(chat))
+
+    assert result.text == "Жила-была лиса Алиса. Конец."
+    assert result.stop_reason is StopReason.DONE
+    assert len(chat.calls) == 3
+    assert [c["tool_choice"] for c in chat.calls[1:]] == ["none", "none"]
+    assert "cut off by the length limit" in chat.calls[1]["messages"][-1].content
+
+
+def test_continuations_are_capped_at_two(make_ctx):
+    chat = ScriptedChat([cut("a"), cut("b"), cut("c"), AIMessage(content="never asked")])
+    result = run_agent_loop("critic", "Пиши.", make_ctx(chat))
+
+    assert result.text == "abc"
+    assert len(chat.replies) == 1
+
+
+def test_length_cut_landing_document_is_continued_before_writing(make_ctx, project):
+    chat = ScriptedChat([AIMessage(content="Сейчас напишу."), cut("# Сказка\n\n## Глава 1\n\nЛиса шла"), AIMessage(content=" домой.")])
+    result = run_agent_loop("writer", "Пиши.", make_ctx(chat, deliverable="draft.md"))
+
+    assert result.landed and result.delivered
+    assert project.draft.read_text(encoding="utf-8") == "# Сказка\n\n## Глава 1\n\nЛиса шла домой.\n"
+
+
 def test_continue_session_replays_prior_run(make_ctx):
     first = ScriptedChat([AIMessage(content="первый ответ")])
     run_agent_loop("critic", "первая задача", make_ctx(first))

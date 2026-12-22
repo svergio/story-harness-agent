@@ -16,7 +16,7 @@ from story_harness import mcp_client, names  # noqa: F401
 from story_harness.archive import archive_run
 from story_harness.config import StoryConfig, project_root
 from story_harness.domain import StoryProject
-from story_harness.llm import make_chat, message_text
+from story_harness.llm import content_text, make_chat, message_text
 from story_harness.long_read import FoldStore
 from story_harness.memory import memory_snapshot
 from story_harness.rag import reindex_after_write
@@ -36,6 +36,11 @@ LANDING_DOCUMENT = (
     "from the first heading to the last line. No commentary, no summary of your work, no tool calls."
 )
 LANDING_ANSWER = "Tools are now disabled. Reply with your final answer to the task now. No tool calls."
+CONTINUE_PROMPT = (
+    "Your reply was cut off by the length limit. Continue exactly where it stopped. "
+    "Do not repeat anything, do not add a preface, no tool calls."
+)
+MAX_CONTINUATIONS = 2
 OUTER_FENCE = re.compile(r"\A```[\w-]*\n(.*)\n```\s*\Z", re.DOTALL)
 
 
@@ -97,6 +102,31 @@ class RunResult:
 def _clean(reply: AIMessage) -> AIMessage:
     text = message_text(reply)
     return reply if reply.content == text else reply.model_copy(update={"content": text})
+
+
+def _truncated(reply: AIMessage) -> bool:
+    meta = reply.response_metadata or {}
+    return meta.get("finish_reason") == "length" or meta.get("stop_reason") == "max_tokens"
+
+
+def _gap(before: str, after: str) -> str:
+    # message_text strips edges, so recover the whitespace at the cut from the raw replies.
+    space = before[len(before.rstrip()) :] + after[: len(after) - len(after.lstrip())]
+    return "\n\n" if "\n\n" in space else "\n" if "\n" in space else " " if space else ""
+
+
+def _complete(chat: Any, history: list[BaseMessage], head: list[BaseMessage], raw: AIMessage, emit: Callable[..., None]) -> str:
+    text = message_text(raw)
+    for _ in range(MAX_CONTINUATIONS):
+        if not _truncated(raw):
+            break
+        emit("continue")
+        history.append(HumanMessage(content=CONTINUE_PROMPT))
+        previous, raw = content_text(raw.content), chat.invoke([*head, *history])
+        history.append(_clean(raw))
+        piece = message_text(raw)
+        text = f"{text}{_gap(previous, content_text(raw.content))}{piece}" if piece else text
+    return text
 
 
 def _signature(name: str, args: dict[str, Any]) -> str:
@@ -172,6 +202,8 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
     stop: StopReason | None = None
     deadline = time.monotonic() + role.timeout_sec
     acting = llm.bind_tools(tools) if tools else llm
+    final = llm.bind_tools(tools, tool_choice="none") if tools else llm
+    head = [system, *prior]
 
     def emit(event: str, **data: Any) -> None:
         if ctx.on_event:
@@ -186,13 +218,15 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
             break
         emit("llm")
         try:
-            reply = _clean(acting.invoke([system, *prior, *new]))
+            raw = acting.invoke([*head, *new])
+            reply = _clean(raw)
+            new.append(reply)
+            if not reply.tool_calls:
+                text = _complete(final, new, head, raw, emit)
         except Exception as exc:  # noqa: BLE001
             stop, error = StopReason.ERROR, tool_error(exc)
             break
-        new.append(reply)
         if not reply.tool_calls:
-            text = message_text(reply)
             stop = StopReason.DONE if delivered() else StopReason.NO_DELIVERABLE
             break
         for call in reply.tool_calls:
@@ -224,10 +258,10 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
         need_document = deliverable is not None and deliverable not in state.written
         new.append(HumanMessage(content=LANDING_DOCUMENT.format(path=deliverable) if need_document else LANDING_ANSWER))
         emit("landing")
-        final = llm.bind_tools(tools, tool_choice="none") if tools else llm
         try:
-            text = message_text(final.invoke([system, *prior, *new]))
-            new.append(AIMessage(content=text))
+            raw = final.invoke([*head, *new])
+            new.append(_clean(raw))
+            text = _complete(final, new, head, raw, emit)
             landed = True
             if need_document and text:
                 write_story_file(state, deliverable, _unfence(text) + "\n")
