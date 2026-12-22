@@ -51,6 +51,7 @@ class RoleConfig(_Strict):
     skills: list[str] = Field(default_factory=list)
     preload: list[str] = Field(default_factory=list)
     model_role: ModelRole
+    model: str | None = None
 
     @model_validator(mode="after")
     def _preload_within_skills(self) -> RoleConfig:
@@ -90,7 +91,7 @@ class StoryConfig(_Strict):
     source: Path
 
     def model_for(self, role: str) -> str | None:
-        return getattr(self.models, self.roles[role].model_role)
+        return self.roles[role].model or getattr(self.models, self.roles[role].model_role)
 
     @property
     def images_enabled(self) -> bool:

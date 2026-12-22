@@ -75,6 +75,7 @@ class Runtime:
     services: dict[str, Any] = field(default_factory=dict)
     skills_root: Path | None = None
     decisions: DecisionsClient | None = None
+    ask_missing_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -343,11 +344,15 @@ def _fix_targets(run: _Run, report: CriticReport, gate: Gate) -> tuple[str, ...]
 
 def _interview(run: _Run) -> dict[str, Any] | None:
     request = _seed_prompt(run) or "(no request given)"
-    mode = (
-        "Interview the reader with ask_user, one question at a time."
-        if run.runtime.ask_user
-        else "Non-interactive run: ask_user is not available. Do not ask anything; fill every missing field with the skill defaults."
-    )
+    if not run.runtime.ask_user:
+        mode = "Non-interactive run: ask_user is not available. Do not ask anything; fill every missing field with the skill defaults."
+    elif run.runtime.ask_missing_only:
+        mode = (
+            "Auto run: take every answer the request already gives. Call ask_user only for a required brief field "
+            "(age, reading_minutes, tone, heroes, ending) the request leaves open, one question per field."
+        )
+    else:
+        mode = "Interview the reader with ask_user, one question at a time."
     run.agent("interviewer", f"Reader request:\n{request}\n\n{mode}\nWrite brief.md.", deliverable="brief.md")
     return None
 
