@@ -24,6 +24,17 @@ class Severity(str, Enum):
     BLOCKER = "blocker"
 
 
+class Gender(str, Enum):
+    MALE = "male"
+    FEMALE = "female"
+    NEUTER = "neuter"
+
+
+def check_id(kind: str, value: str) -> None:
+    if not SLUG_PATTERN.match(value or ""):
+        raise ValueError(f"invalid {kind} id: {value!r}")
+
+
 @dataclass(frozen=True)
 class StoryBrief:
     prompt: str
@@ -32,6 +43,7 @@ class StoryBrief:
     tone: str | None = None
     heroes: tuple[str, ...] = ()
     ending: str | None = None
+    language: str = "ru"
 
     def missing_fields(self) -> tuple[str, ...]:
         required = {
@@ -49,36 +61,84 @@ class CharacterCard:
     id: str
     name: str
     role: str
+    gender: Gender
     appearance: tuple[str, ...]
     traits: tuple[str, ...] = ()
+    notes: str = ""
+
+    def __post_init__(self) -> None:
+        check_id("character", self.id)
+        if not self.name.strip():
+            raise ValueError(f"character {self.id} needs a name")
+        if not any(token.strip() for token in self.appearance):
+            raise ValueError(f"character {self.id} needs appearance tokens")
 
 
 @dataclass(frozen=True)
 class PlaceCard:
     id: str
     name: str
-    description: str
+    description: str = ""
     mood: str | None = None
+    sensory: tuple[str, ...] = ()
+    beats: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        check_id("place", self.id)
+        if not self.name.strip():
+            raise ValueError(f"place {self.id} needs a name")
 
 
 @dataclass(frozen=True)
 class PlotBeat:
-    summary: str
+    id: str
     place_id: str
+    summary: str
+
+    def __post_init__(self) -> None:
+        check_id("beat", self.id)
+        check_id("place", self.place_id)
 
 
 @dataclass(frozen=True)
-class PlotPlan:
+class PlotChapter:
     title: str
     beats: tuple[PlotBeat, ...]
 
     def __post_init__(self) -> None:
         if not self.beats:
-            raise ValueError("PlotPlan needs at least one beat")
+            raise ValueError(f"chapter {self.title!r} needs at least one beat")
+
+
+@dataclass(frozen=True)
+class PlotPlan:
+    title: str
+    chapters: tuple[PlotChapter, ...]
+
+    def __post_init__(self) -> None:
+        if not self.chapters:
+            raise ValueError("PlotPlan needs at least one chapter")
+        ids = [beat.id for beat in self.beats]
+        if len(ids) != len(set(ids)):
+            raise ValueError(f"duplicate beat ids in plot: {sorted({i for i in ids if ids.count(i) > 1})}")
+
+    @property
+    def beats(self) -> tuple[PlotBeat, ...]:
+        return tuple(beat for chapter in self.chapters for beat in chapter.beats)
 
     def unknown_places(self, places: tuple[PlaceCard, ...]) -> tuple[str, ...]:
         known = {place.id for place in places}
-        return tuple(beat.place_id for beat in self.beats if beat.place_id not in known)
+        return tuple(dict.fromkeys(beat.place_id for beat in self.beats if beat.place_id not in known))
+
+    def unused_places(self, places: tuple[PlaceCard, ...]) -> tuple[str, ...]:
+        used = {beat.place_id for beat in self.beats}
+        return tuple(place.id for place in places if place.id not in used)
+
+    def beats_by_place(self) -> dict[str, tuple[str, ...]]:
+        found: dict[str, list[str]] = {}
+        for beat in self.beats:
+            found.setdefault(beat.place_id, []).append(beat.id)
+        return {place: tuple(ids) for place, ids in found.items()}
 
 
 @dataclass(frozen=True)
@@ -86,6 +146,7 @@ class CriticIssue:
     severity: Severity
     target: str
     note: str
+    quote: str = ""
 
 
 @dataclass(frozen=True)
@@ -126,7 +187,7 @@ class ReviewVerdict:
 class StoryProject:
     slug: str
     root: Path
-    faker_seed: int = 0
+    faker_seed: int | None = None
     plan_verdict: ReviewVerdict | None = field(default=None)
     draft_verdict: ReviewVerdict | None = field(default=None)
 
@@ -213,6 +274,18 @@ class StoryProject:
     @property
     def memory_dir(self) -> Path:
         return self.root / "memory"
+
+    @property
+    def meta(self) -> Path:
+        return self.root / "project.json"
+
+    def character_card(self, card_id: str) -> Path:
+        check_id("character", card_id)
+        return self.characters_dir / f"{card_id}.md"
+
+    def place_card(self, card_id: str) -> Path:
+        check_id("place", card_id)
+        return self.places_dir / f"{card_id}.md"
 
     @property
     def plan_json(self) -> Path:
