@@ -29,6 +29,7 @@ Use `story_grep` to check every name and object across files. Use `sequentialthi
 
 ## Severity
 
+- `replan`: the plot itself is weak (no cause, no earned turn, wrong ending). The fixer cannot invent a better plot. This sends the tale back to the planner.
 - `blocker`: breaks the contract or the logic (unknown place id, invented plot, missing beat, wrong ending).
 - `major`: a reader notices and stops (name changes, unearned rescue, age-inappropriate scene).
 - `minor`: polish (a long sentence, a weak chapter end).
@@ -38,6 +39,8 @@ Use `story_grep` to check every name and object across files. Use `sequentialthi
 Numbered list, one issue per item, most severe first. Item format:
 
 `N. [severity] <target file> | "<exact quote from the target, max 15 words>" | <problem>. <what must be true after the fix>`
+
+Use `[replan]` only when a local edit cannot save the plot. Put the planner's question in the note.
 
 ```markdown
 # Критика: черновик

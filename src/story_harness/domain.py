@@ -22,6 +22,7 @@ class Severity(str, Enum):
     MINOR = "minor"
     MAJOR = "major"
     BLOCKER = "blocker"
+    REPLAN = "replan"
 
 
 class Gender(str, Enum):

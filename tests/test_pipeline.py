@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from story_harness.pipeline import (
     Status,
     create_project,
     current_state,
+    draft_problems,
     open_project,
     run_all,
     run_plan,
@@ -129,7 +131,7 @@ def test_fixer_writes_only_the_file_the_critic_named(start):
     fixer = next(call for call in fake.calls if call.role == "fixer")
     assert fixer.scope == "plot.md"
     results = dict((content.split(" ", 1)[0], content) for role, content in fake.tool_results if role == "fixer")
-    assert results["wrote"].startswith("wrote plot.md")
+    assert results["edited"].startswith("edited plot.md")
     assert "TOOL_ERROR: PermissionError" in results["TOOL_ERROR:"] and "dark-forest" in results["TOOL_ERROR:"]
     assert "invented" not in bible.read_place(project, "dark-forest").description
     assert project.plot.read_text(encoding="utf-8") == FIXED_PLOT
@@ -210,7 +212,7 @@ def test_draft_fail_then_pass_writes_story_only_after_pass(start):
     assert rec.stages().index("story") > rec.stages().index("draft_review")
     fixer = next(c for c in fake.calls if c.role == "fixer" and c.scope.startswith("chapters/"))
     assert fixer.scope == "chapters/chapter-02.md"
-    assert ("fixer", "wrote chapters/chapter-02.md (" + str(len(CHAPTERS[2] + " Алиса решила сама.")) + " chars)") in fake.tool_results
+    assert any(role == "fixer" and content.startswith("edited chapters/chapter-02.md") for role, content in fake.tool_results)
     writers = [c for c in fake.calls if c.role == "writer"]
     assert [("Revision" in c.task, "chapter-02" in c.task) for c in writers] == [(False, False), (False, True), (True, True)]
     assert "Глава 2 без выбора героини" in writers[-1].task
@@ -220,14 +222,44 @@ def test_draft_fail_then_pass_writes_story_only_after_pass(start):
     assert (project.root / "critic/draft.round-1.md").is_file()
 
 
-def test_story_is_not_written_while_draft_fails(start):
+def test_story_is_not_written_while_draft_fails(start, config):
+    cfg = config.model_copy(update={"pipeline": config.pipeline.model_copy(update={"draft_rounds": 2})})
     fake = StoryFake(draft_verdicts=[{"verdict": "fail", "reasons": ["draft.md: плохо"]}] * 2)
-    project, runtime, _ = start(fake)
+    project, runtime, _ = start(fake, cfg)
     state = run_all(project, runtime)
 
     assert state.status is Status.DRAFT_FAILED
     assert project.draft.is_file() and not project.story.exists()
     assert sum(1 for c in fake.calls if c.role == "writer" and "Revision" in c.task) == 2
+
+
+def test_critic_replan_returns_the_tale_to_the_planner(start):
+    fake = StoryFake(draft_critics=['# Критика: черновик\n\n1. [replan] plot.md | "Алиса уходит в лес" | Сюжет слабый: нет причины уходить. Планировщик должен дать причину.\n'])
+    project, runtime, rec = start(fake)
+    assert run_all(project, runtime).status is Status.DONE
+    assert rec.of("loop_back")[0]["to"] == "planner"
+    assert fake.roles().count("planner") == 2
+    assert project.story.is_file()
+
+
+def test_draft_length_outside_the_brief_is_a_problem(start):
+    project, runtime, _ = start(StoryFake())
+    assert run_all(project, runtime).status is Status.DONE
+    project.draft.write_text(project.draft.read_text(encoding="utf-8") + (" слово" * 400), encoding="utf-8")
+    problems = draft_problems(project)
+    assert problems and "words" in problems[0]
+
+
+def test_partial_places_do_not_finish_the_locator(start):
+    project, runtime, _ = start(StoryFake())
+    run_plan(project, runtime)
+    project.plot.unlink()
+    (project.root / "locations.md").unlink()
+    meta = project.meta
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    data.get("pipeline", {}).pop("locator_done", None)
+    meta.write_text(json.dumps(data), encoding="utf-8")
+    assert current_state(open_project(runtime.config, project.slug), runtime.config).stage is PipelineStage.LOCATOR
 
 
 def test_rerun_after_completion_does_nothing_new(start):

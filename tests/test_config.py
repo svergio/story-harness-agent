@@ -26,8 +26,11 @@ def test_example_config_lists_swap_roster():
     assert set(config.available.image) == {"comfy-qwen-image", "comfy-sdxl-anime", "qwen-image-turbo", "sdxl-anime"}
     assert set(config.roles) == ROLES
     assert config.model_for("writer") == "qwen4-35b-iq2"
+    assert config.model_for("cast") == "qwen4-35b-iq2"
+    assert config.model_for("planner") == "inkling-2-mini"
+    assert config.model_for("fixer") == "inkling-2-mini"
     assert config.model_for("illustrator") == "inkling-2-mini"
-    assert (config.pipeline.plan_rounds, config.pipeline.draft_rounds) == (2, 2)
+    assert (config.pipeline.plan_rounds, config.pipeline.draft_rounds) == (2, 4)
     assert not config.images_enabled
     assert config.runtime.stories_dir == ROOT / "stories"
 
@@ -38,7 +41,8 @@ def test_env_override_wins_over_yaml():
     assert config.models.decision == "qwen4-35b-uncensored"
     assert config.models.decisions == "other-gate"
     assert config.models.tools == "inkling-2-mini"
-    assert config.model_for("planner") == "qwen4-35b-uncensored"
+    assert config.model_for("writer") == "qwen4-35b-uncensored"
+    assert config.model_for("planner") == "inkling-2-mini"
 
 
 def test_runtime_paths_default_and_override(tmp_path):

@@ -14,11 +14,12 @@ from typing import Any
 from story_harness import bible
 from story_harness.config import StoryConfig, project_root
 from story_harness.decisions import DecisionsClient, decisions_client
-from story_harness.domain import CriticReport, ReviewVerdict, Stage, StoryProject, Verdict
+from story_harness.domain import CriticReport, ReviewVerdict, Severity, Stage, StoryProject, Verdict
 from story_harness.images import PROMPTS_FILE, generate_images, images_complete
 from story_harness.llm import make_chat
 from story_harness.loop import RunContext, RunResult, StopReason, run_agent_loop
 from story_harness.names import ensure_seed
+from story_harness.textutil import word_count, wpm_for_age
 from story_harness.tools import normalize_rel, write_allowed
 
 OnEvent = Callable[[dict[str, Any]], None]
@@ -291,7 +292,55 @@ def draft_problems(project: StoryProject) -> list[str]:
     expected = len(bible.read_plot(project).chapters)
     if chapters != expected:
         problems.append(f"draft.md: {chapters} chapters, plot.md has {expected}")
+    problems.extend(_length_problems(project))
     return problems
+
+
+def _draft_budget(project: StoryProject) -> str:
+    try:
+        brief = bible.read_brief(project)
+    except (OSError, ValueError):
+        return ""
+    if not brief.reading_minutes or not brief.age or not project.draft.is_file():
+        return ""
+    target = brief.reading_minutes * wpm_for_age(brief.age)
+    count = word_count(project.draft.read_text(encoding="utf-8"))
+    low, high = round(target * 0.8), round(target * 1.2)
+    return (
+        f"draft.md is {count} words. The brief asks for about {round(target)} words, allowed {low}-{high}. "
+        "Cut repetition with edit_file until check_diff shows the draft inside that range. Do not paste the draft."
+    )
+
+
+def _chapter_budget(project: StoryProject, chapters: int) -> str:
+    try:
+        brief = bible.read_brief(project)
+    except (OSError, ValueError):
+        return ""
+    if not brief.reading_minutes or not brief.age or chapters < 1:
+        return ""
+    target = brief.reading_minutes * wpm_for_age(brief.age)
+    share = max(1, round(target / chapters))
+    low, high = round(target * 0.8), round(target * 1.2)
+    return (
+        f"Word budget: the whole tale is about {round(target)} words, allowed {low}-{high}. "
+        f"This chapter should stay near {share} words."
+    )
+
+
+def _length_problems(project: StoryProject) -> list[str]:
+    try:
+        brief = bible.read_brief(project)
+    except (OSError, ValueError):
+        return []
+    if not brief.reading_minutes or not brief.age:
+        return []
+    target = brief.reading_minutes * wpm_for_age(brief.age)
+    count = word_count(project.draft.read_text(encoding="utf-8"))
+    low, high = round(target * 0.8), round(target * 1.2)
+    if low <= count <= high:
+        return []
+    return [f"draft.md: {count} words, brief asks for {brief.reading_minutes} min, about {round(target)} words (allowed {low}-{high})"]
 
 
 def _chapter_block(text: str, heading: str) -> str:
@@ -322,12 +371,39 @@ def split_draft(project: StoryProject) -> bool:
     return True
 
 
+def _replan(run: _Run, gate: Gate, report: CriticReport) -> None:
+    reasons = [issue.note for issue in report.issues if issue.severity is Severity.REPLAN]
+    rounds = int(run.get("replans", 0)) + 1
+    if rounds > run.config.pipeline.plan_rounds:
+        run.put(replans=rounds, replan_failed=reasons)
+        return
+    for stage in (Stage.PLAN, Stage.DRAFT):
+        path = run.project.critic_report(stage)
+        if path.is_file():
+            path.replace(path.with_name(f"{stage.value}.replan-{rounds}.md"))
+    chapters = []
+    if run.project.plot.is_file():
+        chapters = list(range(1, len(bible.read_plot(run.project).chapters) + 1))
+    run.put(
+        replans=rounds,
+        plan_revise=True,
+        plan_fixed=False,
+        plan_feedback=reasons,
+        draft_revise=chapters,
+        draft_fixed=False,
+    )
+    run.set_verdict(PLAN_GATE, None)
+    run.emit("loop_back", gate=gate.name, to=PipelineStage.PLANNER.value, round=rounds, reasons=reasons)
+
+
 def _chapters_to_revise(run: _Run, reasons: list[str]) -> list[int]:
     total = len(bible.read_plot(run.project).chapters)
     report = run.project.critic_report(Stage.DRAFT)
     text = "\n".join([*reasons, report.read_text(encoding="utf-8") if report.is_file() else ""])
     word = bible.chapter_word(_brief_language(run))
-    found = {int(n) for n in CHAPTER_REF.findall(text)} | {int(n) for n in re.findall(rf"{word}\s+(\d+)", text, re.IGNORECASE)}
+    short = re.escape(word[:2])
+    found = {int(n) for n in CHAPTER_REF.findall(text)}
+    found |= {int(n) for n in re.findall(rf"(?:{re.escape(word)}\w*|{short}\w*)\.?\s*(\d+)", text, re.IGNORECASE)}
     picked = sorted(n for n in found if 1 <= n <= total)
     return picked or list(range(1, total + 1))
 
@@ -383,6 +459,7 @@ def _locator(run: _Run) -> dict[str, Any] | None:
         raise StageError(f"locator wrote an invalid card: {exc}") from None
     if not places:
         raise StageError("locator wrote no place cards")
+    run.put(locator_done=True)
     return {"places": [place.id for place in places]}
 
 
@@ -413,6 +490,8 @@ def _critic(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
             task += f"\nHarness checks already found:\n{_bullets(checks)}"
         result = run.agent("critic", f"{task}\nWrite {report}.", deliverable=report)
         parsed = bible.parse_critic(run.project.critic_report(gate.stage).read_text(encoding="utf-8"), gate.stage)
+        if any(issue.severity is Severity.REPLAN for issue in parsed.issues):
+            _replan(run, gate, parsed)
         return {"issues": len(parsed.issues), "blocking": parsed.blocking, "files": result.files_written}
 
     return critic
@@ -423,6 +502,9 @@ def _fixer(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
         path = run.project.critic_report(gate.stage)
         text = path.read_text(encoding="utf-8")
         report = bible.parse_critic(text, gate.stage)
+        if any(issue.severity is Severity.REPLAN for issue in report.issues):
+            run.put(**{f"{gate.name}_fixed": True})
+            return {"skipped": "critic sent the plot back to planning"}
         targets = _fix_targets(run, report, gate)
         skipped = None
         if not targets:
@@ -437,8 +519,12 @@ def _fixer(gate: Gate) -> Callable[[_Run], dict[str, Any] | None]:
             run.put(**{f"{gate.name}_fixed": True})
             return {"skipped": skipped}
         task = f"Critic report: {run.rel(path)}. Fix its issues in these files only: {', '.join(targets)}.\n\n{text}"
+        if gate.stage is Stage.DRAFT:
+            task += f"\n\n{_draft_budget(run.project)}"
         result = run.agent("fixer", task, allowed=targets)
         written = result.files_written
+        if report.blocking and not written:
+            raise StageError("fixer did not edit any file")
         if gate.stage is Stage.PLAN:
             if any(write_allowed(f, ("plot.md", PLACE_FILES)) for f in written):
                 _derive_plan(run)
@@ -493,6 +579,7 @@ def _writer(run: _Run) -> dict[str, Any] | None:
     target = chapter_rel(number)
     beats = "\n".join(f"- {b.id} | {b.place_id} | {b.summary}" for b in chapter.beats)
     task = f"Write chapter {number} of {len(plan.chapters)}, \"{chapter.title}\", to {target}.\nBeats:\n{beats}"
+    task += f"\n{_chapter_budget(run.project, len(plan.chapters))}"
     if number > 1:
         earlier = ", ".join(chapter_rel(n) for n in range(1, number))
         task += f"\nEarlier chapters: {earlier}. Call story_rag and check memory first for how they end and what was promised."
@@ -577,7 +664,13 @@ STAGES: tuple[StageSpec, ...] = (
         lambda r: r.project.visual_lock.is_file() and any(r.project.characters_dir.glob("*.md")),
         _cast,
     ),
-    StageSpec(PipelineStage.LOCATOR, "locator", Stage.PLAN, lambda r: any(r.project.places_dir.glob("*.md")), _locator),
+    StageSpec(
+        PipelineStage.LOCATOR,
+        "locator",
+        Stage.PLAN,
+        lambda r: bool(r.get("locator_done")) or (r.project.plot.is_file() and any(r.project.places_dir.glob("*.md"))),
+        _locator,
+    ),
     StageSpec(PipelineStage.PLANNER, "planner", Stage.PLAN, lambda r: r.project.plot.is_file() and not r.get("plan_revise"), _planner),
     StageSpec(PipelineStage.PLAN_CRITIC, "critic", Stage.PLAN, lambda r: r.project.critic_report(Stage.PLAN).is_file(), _critic(PLAN_GATE)),
     StageSpec(PipelineStage.PLAN_FIXER, "fixer", Stage.PLAN, _fixed(PLAN_GATE), _fixer(PLAN_GATE)),
@@ -621,6 +714,8 @@ def _drive(project: StoryProject, runtime: Runtime, phases: tuple[Stage, ...]) -
     run.emit("pipeline_start", phases=[phase.value for phase in phases])
     announced: set[PipelineStage] = set()
     while True:
+        if run.get("replan_failed"):
+            return _finish(run, Status.PLAN_FAILED, tuple(run.get("replan_failed")), PipelineStage.PLANNER)
         failed = next((status for phase in phases if (status := run.settle(GATES[phase]))), None)
         if failed:
             return _finish(run, failed, run.verdict(GATES[Stage.PLAN if failed is Status.PLAN_FAILED else Stage.DRAFT]).reasons)

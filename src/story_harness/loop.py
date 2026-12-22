@@ -40,7 +40,13 @@ CONTINUE_PROMPT = (
     "Your reply was cut off by the length limit. Continue exactly where it stopped. "
     "Do not repeat anything, do not add a preface, no tool calls."
 )
+CONTINUE_TOOLS = (
+    "Your reply was cut off by the length limit. Do not paste the file and do not continue the prose. "
+    "Call edit_file for one exact span, then check_diff. Keep using tools until every listed issue is fixed or skipped."
+)
 MAX_CONTINUATIONS = 2
+TOOL_PARSE_RETRIES = 2
+TOOL_PARSE_MARK = "tool call"
 OUTER_FENCE = re.compile(r"\A```[\w-]*\n(.*)\n```\s*\Z", re.DOTALL)
 MIN_DOCUMENT_CHARS = 40
 LONG_REPLY_CHARS = 800
@@ -102,6 +108,19 @@ class RunResult:
     error: str | None = None
 
 
+def _invoke(chat: Any, messages: list[BaseMessage]) -> AIMessage:
+    last: Exception | None = None
+    for _ in range(TOOL_PARSE_RETRIES + 1):
+        try:
+            return chat.invoke(messages)
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            if TOOL_PARSE_MARK not in str(exc).lower():
+                raise
+    assert last is not None
+    raise last
+
+
 def _clean(reply: AIMessage) -> AIMessage:
     text = message_text(reply)
     return reply if reply.content == text else reply.model_copy(update={"content": text})
@@ -125,7 +144,7 @@ def _complete(chat: Any, history: list[BaseMessage], head: list[BaseMessage], ra
             break
         emit("continue")
         history.append(HumanMessage(content=CONTINUE_PROMPT))
-        previous, raw = content_text(raw.content), chat.invoke([*head, *history])
+        previous, raw = content_text(raw.content), _invoke(chat, [*head, *history])
         history.append(_clean(raw))
         piece = message_text(raw)
         text = f"{text}{_gap(previous, content_text(raw.content))}{piece}" if piece else text
@@ -174,11 +193,13 @@ def _system_prompt(role_name: str, preload: list[str], ctx: RunContext, state: R
     if tool_names & {"list_skills", "load_skill"}:
         parts.append(state.skills.catalog_block())
     parts.append(state.skills.preload_block(preload))
-    if "write_file" in tool_names:
+    if tool_names & {"write_file", "edit_file"}:
         scope = ", ".join(sorted(state.allowed_writes))
         parts.append(f"Write scope for this run: {scope}. Any other write is refused." if scope else "This run may not write files.")
-        if deliverable:
+        if deliverable and "write_file" in tool_names:
             parts.append(f"Deliverable: the complete {deliverable}, saved with write_file before you finish.")
+        elif "edit_file" in tool_names and "write_file" not in tool_names:
+            parts.append("Change existing files with edit_file. Do not rewrite a whole file.")
     parts.append(FOLD_RULE)
     return "\n\n".join(part for part in parts if part)
 
@@ -199,6 +220,10 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
         services=ctx.services,
         folds=FoldStore(ctx.fold_chars),
     )
+    for rel_path in state.project.root.rglob("*"):
+        if rel_path.is_file():
+            rel = rel_path.relative_to(state.project.root).as_posix()
+            state.baselines[rel] = rel_path.read_text(encoding="utf-8", errors="replace")
     tools, skipped = build_tools([*role.tools, "recall"], state)
     by_name = {tool.name: tool for tool in tools}
     runtime = ctx.config.runtime
@@ -235,6 +260,7 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
     signatures: list[str] = []
     steps = 0
     nudged = False
+    resumes = 0
     text = ""
     error: str | None = None
     stop: StopReason | None = None
@@ -254,10 +280,20 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
             break
         emit("llm")
         try:
-            raw = acting.invoke([*head, *new])
+            raw = _invoke(acting, [*head, *new])
             reply = _clean(raw)
             new.append(reply)
             if not reply.tool_calls:
+                if (
+                    deliverable is None
+                    and "edit_file" in by_name
+                    and steps < role.max_steps
+                    and (_truncated(raw) or (resumes and len(message_text(reply)) >= LONG_REPLY_CHARS))
+                ):
+                    resumes += 1
+                    emit("continue")
+                    new.append(HumanMessage(content=CONTINUE_TOOLS))
+                    continue
                 text = _complete(final, new, head, raw, emit)
         except Exception as exc:  # noqa: BLE001
             stop, error = StopReason.ERROR, tool_error(exc)
@@ -298,7 +334,7 @@ def run_agent_loop(role_name: str, task: str, ctx: RunContext) -> RunResult:
         new.append(HumanMessage(content=LANDING_DOCUMENT.format(path=deliverable) if need_document else LANDING_ANSWER))
         emit("landing")
         try:
-            raw = final.invoke([*head, *new])
+            raw = _invoke(final, [*head, *new])
             new.append(_clean(raw))
             text = _complete(final, new, head, raw, emit)
             landed = True

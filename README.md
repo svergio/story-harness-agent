@@ -4,6 +4,8 @@ A self-contained command-line harness where nine specialist agents write a fairy
 
 Everything runs locally except the model calls: the agent loop, tools, skills, story RAG, memory, session archive and the `sequentialthinking` tool all live in this repo. Point it at any OpenAI-compatible chat endpoint and run `story`.
 
+Version `0.1.0` is a pre-release. The example YAML lists one local model roster. Replace those ids with the ids your endpoint serves.
+
 ## Install
 
 Python 3.11 or newer.
@@ -34,12 +36,18 @@ LLM_API_KEY=changeme
 
 Any server that speaks the OpenAI chat completions API works: llama.cpp server, vLLM, Ollama's OpenAI endpoint, LM Studio, llama-swap, a hosted provider. Images, when enabled, use `/v1/images/generations` on the same base URL.
 
-Models come from `config/story.yaml` (falls back to `config/story.example.yaml`):
+Copy `config/story.example.yaml` to `config/story.yaml` when you change models or roles. The CLI reads the example file when `config/story.yaml` is missing:
+
+```bash
+cp config/story.example.yaml config/story.yaml
+```
+
+Models come from that YAML:
 
 ```yaml
 models:
-  decision: qwen4-35b-iq2      # prose, plot, interview, review
-  tools: inkling-2-mini        # tool-heavy loops: cast, locator, critic, illustrator
+  decision: qwen4-35b-iq2      # invent and judge: interview, cast, places, critic, review, prose
+  tools: inkling-2-mini        # planner, fixer, illustrator
   vision: qwen25-vl-7b         # optional illustration check
   image: qwen-image-turbo      # character sheets and scenes
   decisions: nemotron-decision # cheap gates (skip a fixer pass for minor issues)

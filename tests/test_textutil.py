@@ -16,6 +16,8 @@ def test_extract_json_bare_object_and_garbage():
     assert extract_json('ok {"a": [1, 2]} done') == {"a": [1, 2]}
     assert extract_json("no json here") is None
     assert extract_json("{broken") is None
+    doubled = '{"verdict": "fail", "score": 7.5},\n{"verdict": "fail", "score": 7.5}'
+    assert extract_json(doubled) == {"verdict": "fail", "score": 7.5}
 
 
 def test_word_count_and_reading_time():

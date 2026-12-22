@@ -48,8 +48,24 @@ PLOT = """# Лиса и пропавшая звезда
 """
 FIXED_PLOT = PLOT.replace("Алиса уходит в лес.", "Алиса уходит в лес искать звезду.")
 CHAPTERS = {
-    1: "## Глава 1. Пропажа\n\nЖила-была лисичка Алиса. Однажды звезда над норой погасла, и Алиса ушла в лес.",
-    2: "## Глава 2. Сова\n\nВ лесу сова Марфа подарила Алисе перо-фонарик. Звезда снова зажглась над норой.",
+    1: (
+        "## Глава 1. Пропажа\n\n"
+        "Жила-была лисичка Алиса. Она была маленькая и рыжая, с зелёным шарфом и белым кончиком хвоста. "
+        "Нора под корнями была тёплая, пахла мхом и сухими травами. Алиса любила свой дом. "
+        "Однажды вечером звезда над норой погасла. Стало темно и тихо. Алиса выглянула наружу и не увидела ни одного огонька. "
+        "Ей стало тревожно, но она не заплакала. Она надела зелёный шарф, взяла корзинку и решила идти искать свет. "
+        "Тропа вела к дремучему лесу. Сухие ветки тихонько хрустели под лапами. Алиса шла медленно и смотрела по сторонам. "
+        "Лес шумел, но тропинка не пропадала. Впереди между стволами мелькнул слабый огонёк, и Алиса пошла на него."
+    ),
+    2: (
+        "## Глава 2. Сова\n\n"
+        "В лесу на старом пне сидела сова Марфа. Она была серая, с круглыми глазами и мягкими перьями. "
+        "Марфа увидела Алису и тихо спросила, куда та идёт одна в темноте. Алиса рассказала про погасшую звезду. "
+        "Сова кивнула и подарила ей перо-фонарик. Перо светилось тёплым светом и не обжигало лапы. "
+        "Алиса поблагодарила Марфу и пошла обратно к норе. Дорога стала виднее. "
+        "У норы Алиса подняла перо выше, и звезда снова зажглась над корнями. "
+        "Свет лёг на мох и на корзинку. Алиса улыбнулась и легла спать. Ночь больше не была пустой."
+    ),
 }
 PLAN_CRITIC = '# Критика: план\n\n1. [major] plot.md | "Алиса уходит в лес" | Нет причины уйти. Причина должна быть в b2.\n'
 CLEAN_CRITIC = "# Критика: {stage}\n\nЗамечаний нет.\n"
@@ -155,6 +171,14 @@ class _Bound:
         turn = self.fake.turn(role, scope, task)
         if isinstance(last, ToolMessage):
             results = [m for m in reversed(messages) if isinstance(m, ToolMessage)]
+            if role == "fixer" and last.name == "read_file":
+                reads = [m for m in reversed(messages) if isinstance(m, ToolMessage) and m.name == "read_file"]
+                chunk = list(reversed(reads[: len(turn.writes)]))
+                calls = [
+                    {"id": f"e{next(_ids)}", "name": "edit_file", "args": {"path": path, "old_text": msg.content, "new_text": content}}
+                    for (path, content), msg in zip(turn.writes, chunk)
+                ]
+                return AIMessage(content="", tool_calls=calls)
             self.fake.tool_results.extend((role, m.content) for m in results[: len(turn.writes)])
             return AIMessage(content=turn.text)
         self.fake.calls.append(Call(role, scope, task, self.tools))
@@ -162,6 +186,9 @@ class _Bound:
             self.fake.draft_critics.popleft()
         if not turn.writes or self.tool_choice == "none":
             return AIMessage(content=turn.text)
+        if role == "fixer":
+            calls = [{"id": f"r{next(_ids)}", "name": "read_file", "args": {"path": p}} for p, _ in turn.writes]
+            return AIMessage(content="", tool_calls=calls)
         calls = [{"id": f"w{next(_ids)}", "name": "write_file", "args": {"path": p, "content": c}} for p, c in turn.writes]
         return AIMessage(content="", tool_calls=calls)
 

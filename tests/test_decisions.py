@@ -46,3 +46,19 @@ def test_disabled_or_broken_client_is_neutral(config):
         raise RuntimeError("endpoint down")
 
     assert DecisionsClient("m", chat_factory=boom).gate("q", "c", ["pass"]) is None
+
+
+def test_systemone_choice_wins_over_chat(config):
+    calls: list[str] = []
+
+    def post(url: str, payload: dict, **kwargs: Any) -> dict:
+        calls.append(url)
+        assert payload["questions"]["gate"]["type"] == "choice"
+        return {"answers": {"gate": {"choice": "skip", "confidence": 0.8}}}
+
+    chat = FakeChat('{"choice": "fix", "confidence": 1, "reason": "chat"}')
+    client = DecisionsClient("nemotron-decision", base_url="http://llm.test/v1", chat_factory=chat.factory, post=post)
+    hint = client.gate("minor?", "report", ["fix", "skip"])
+    assert hint == GateHint(choice="skip", confidence=0.8, reason="")
+    assert calls == ["http://llm.test/v1/systemone"]
+    assert chat.kwargs == {}

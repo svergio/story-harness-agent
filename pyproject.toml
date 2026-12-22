@@ -20,6 +20,7 @@ dependencies = [
     "python-dotenv",
     "pydantic>=2",
     "markdown",
+    "httpx",
 ]
 
 [project.optional-dependencies]

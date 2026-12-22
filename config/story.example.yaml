@@ -26,7 +26,7 @@ available:
 
 pipeline:
   plan_rounds: 2
-  draft_rounds: 2
+  draft_rounds: 4
   images: false
   image_size: 1024x1024
   vision_check: true
@@ -51,7 +51,7 @@ roles:
     timeout_sec: 900
     skills: [cast-and-places, illustration-lock, story-markdown, story-memory]
     preload: [cast-and-places]
-    model_role: tools
+    model_role: decision
   locator:
     tools: [suggest_place_names, sequentialthinking, story_rag, story_get, memory, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 24
@@ -59,7 +59,7 @@ roles:
     timeout_sec: 900
     skills: [location-design, cast-and-places, story-markdown, story-memory]
     preload: [location-design]
-    model_role: tools
+    model_role: decision
   planner:
     tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
     max_steps: 30
@@ -67,25 +67,25 @@ roles:
     timeout_sec: 1200
     skills: [plot-plan, location-design, story-markdown, story-memory]
     preload: [plot-plan]
-    model_role: decision
+    model_role: tools
   critic:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, mcp]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, todo, check_diff, mcp]
     max_steps: 24
     max_tokens: 4096
     timeout_sec: 900
     skills: [story-critic, story-markdown, story-memory]
     preload: [story-critic]
-    model_role: tools
+    model_role: decision
   fixer:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file]
-    max_steps: 30
-    max_tokens: 8192
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, edit_file, check_diff, todo, read_file]
+    max_steps: 48
+    max_tokens: 2048
     timeout_sec: 1200
     skills: [story-fixer, story-markdown, story-memory]
     preload: [story-fixer, story-markdown]
-    model_role: decision
+    model_role: tools
   reviewer:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, list_skills, load_skill, write_file, read_file]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, list_skills, load_skill, read_file]
     max_steps: 16
     max_tokens: 4096
     timeout_sec: 900
@@ -93,7 +93,7 @@ roles:
     preload: [story-review, story-markdown]
     model_role: decision
   writer:
-    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, write_file, read_file, plan_board, mcp]
+    tools: [sequentialthinking, story_rag, story_grep, story_get, memory, session_search, list_skills, load_skill, edit_file, check_diff, todo, write_file, read_file, plan_board, mcp]
     max_steps: 40
     max_tokens: 8192
     timeout_sec: 1800

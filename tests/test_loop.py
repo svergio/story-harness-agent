@@ -25,7 +25,7 @@ def test_sequentialthinking_twice_then_answer(make_ctx, project):
     assert [c.name for c in result.tool_calls] == ["sequentialthinking", "sequentialthinking"]
     last_tool = [m for m in result.messages if isinstance(m, ToolMessage)][-1]
     assert json.loads(last_tool.content)["thoughtHistoryLength"] == 2
-    assert chat.factory_kwargs["model"] == "inkling-2-mini"
+    assert chat.factory_kwargs["model"] == "qwen4-35b-iq2"
     assert chat.factory_kwargs["max_tokens"] == 4096
     records = SessionLog(project.session_log).records()
     assert [r["role"] for r in records] == ["critic"]
@@ -176,6 +176,46 @@ def cut(text: str) -> AIMessage:
     return AIMessage(content=text, response_metadata={"finish_reason": "length"})
 
 
+def test_truncated_fixer_reply_resumes_with_tools(make_ctx, project):
+    project.root.mkdir(parents=True)
+    project.draft.write_text("Совe кивнула.\n", encoding="utf-8")
+    chat = ScriptedChat(
+        [
+            cut("Сейчас перепишу весь черновик целиком и вставлю"),
+            tool_call("edit_file", path="draft.md", old_text="Совe", new_text="Сове"),
+            AIMessage(content="1 fixed"),
+        ]
+    )
+    result = run_agent_loop("fixer", "Поправь имя.", make_ctx(chat, allowed_writes=("draft.md",)))
+
+    assert result.stop_reason is StopReason.DONE
+    assert not result.landed
+    assert chat.calls[1]["tool_choice"] is None
+    assert "Do not paste the file" in chat.calls[1]["messages"][-1].content
+    assert project.draft.read_text(encoding="utf-8") == "Сове кивнула.\n"
+    assert result.files_written == ["draft.md"]
+
+
+def test_fixer_keeps_tools_after_repeated_length_cuts(make_ctx, project):
+    project.root.mkdir(parents=True)
+    project.draft.write_text("Совe кивнула.\n", encoding="utf-8")
+    chat = ScriptedChat(
+        [
+            cut("черновик " * 40),
+            cut("черновик " * 40),
+            cut("черновик " * 40),
+            tool_call("edit_file", path="draft.md", old_text="Совe", new_text="Сове"),
+            AIMessage(content="1 fixed"),
+        ]
+    )
+    result = run_agent_loop("fixer", "Сократи черновик.", make_ctx(chat, allowed_writes=("draft.md",)))
+
+    assert result.stop_reason is StopReason.DONE
+    assert not result.landed
+    assert [call["tool_choice"] for call in chat.calls[1:4]] == [None, None, None]
+    assert project.draft.read_text(encoding="utf-8") == "Сове кивнула.\n"
+
+
 def test_length_cut_final_reply_is_continued_and_concatenated(make_ctx):
     chat = ScriptedChat([cut("Жила-была ли"), cut("са Алиса. "), AIMessage(content="Конец.", response_metadata={"finish_reason": "stop"})])
     result = run_agent_loop("critic", "Расскажи.", make_ctx(chat))
@@ -201,6 +241,29 @@ def test_length_cut_landing_document_is_continued_before_writing(make_ctx, proje
 
     assert result.landed and result.delivered
     assert project.draft.read_text(encoding="utf-8") == "# Сказка\n\n## Глава 1\n\nЛиса шла домой.\n"
+
+
+def test_truncated_tool_call_is_retried(make_ctx):
+    def boom(_messages):
+        raise RuntimeError("Failed to parse tool call arguments as JSON: unexpected end of input")
+
+    chat = ScriptedChat([boom, AIMessage(content="План держится.")])
+    result = run_agent_loop("critic", "Проверь план.", make_ctx(chat))
+
+    assert result.stop_reason is StopReason.DONE
+    assert result.text == "План держится."
+    assert len(chat.calls) == 2
+
+
+def test_other_model_errors_are_not_retried(make_ctx):
+    def boom(_messages):
+        raise RuntimeError("upstream command exited prematurely")
+
+    chat = ScriptedChat([boom, AIMessage(content="не должно вызваться")])
+    result = run_agent_loop("critic", "Проверь план.", make_ctx(chat))
+
+    assert result.stop_reason is StopReason.ERROR
+    assert len(chat.calls) == 1
 
 
 def test_continue_session_replays_prior_run(make_ctx):

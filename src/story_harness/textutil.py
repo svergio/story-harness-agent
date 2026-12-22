@@ -24,6 +24,19 @@ def strip_think(text: str | None) -> tuple[str, list[str]]:
     return s.strip(), blocks
 
 
+def _first_json(text: str) -> Any | None:
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(text):
+        if char not in "{[":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            continue
+        return value
+    return None
+
+
 def extract_json_block(text: str | None) -> str | None:
     if not text:
         return None
@@ -31,8 +44,8 @@ def extract_json_block(text: str | None) -> str | None:
         candidate = fenced.strip()
         if candidate.startswith(("{", "[")):
             return candidate
-    match = re.search(r"\{[\s\S]*\}", text)
-    return match.group(0) if match else None
+    match = re.search(r"[\{\[]", text)
+    return text[match.start() :] if match else None
 
 
 def extract_json(text: str | None) -> Any | None:
@@ -43,7 +56,7 @@ def extract_json(text: str | None) -> Any | None:
     try:
         return json.loads(block)
     except json.JSONDecodeError:
-        return None
+        return _first_json(block)
 
 
 def fts_query(text: str | None, max_terms: int = 12) -> str:

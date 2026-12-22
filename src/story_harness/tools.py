@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import functools
 import posixpath
 from collections.abc import Callable, Iterable, Sequence
@@ -15,6 +16,7 @@ from story_harness.domain import StoryProject
 from story_harness.long_read import FoldStore
 from story_harness.plan_board import PlanBoard
 from story_harness.skills import SkillLibrary
+from story_harness.textutil import word_count
 from story_harness.thinking import DESCRIPTION as THINKING_DESCRIPTION
 from story_harness.thinking import ThinkingSession, ThoughtInput
 
@@ -33,6 +35,7 @@ class RunState:
     thinking: ThinkingSession = field(default_factory=ThinkingSession)
     folds: FoldStore = field(default_factory=FoldStore)
     written: list[str] = field(default_factory=list)
+    baselines: dict[str, str] = field(default_factory=dict)
 
 
 ToolFactory = Callable[[RunState], BaseTool | Sequence[BaseTool] | None]
@@ -142,6 +145,42 @@ def _write_file(state: RunState) -> BaseTool:
     return make_tool("write_file", "Create or overwrite a UTF-8 file inside the story folder. Only the files named in your write scope are allowed.", write_file)
 
 
+def edit_story_file(state: RunState, path: str, old_text: str, new_text: str) -> str:
+    target, rel = story_path(state, path)
+    if not write_allowed(rel, state.allowed_writes):
+        allowed = ", ".join(sorted(state.allowed_writes)) or "nothing"
+        raise PermissionError(f"role {state.role} may only write {allowed} in this run; refused {rel}")
+    if not target.is_file():
+        raise FileNotFoundError(f"no file {rel} in the story folder")
+    if not old_text:
+        raise ValueError("old_text is empty")
+    if old_text == new_text:
+        raise ValueError("old_text and new_text are the same")
+    text = target.read_text(encoding="utf-8")
+    found = text.count(old_text)
+    if found == 0:
+        raise ValueError(f"old_text not found in {rel}")
+    if found > 1:
+        raise ValueError(f"old_text found {found} times in {rel}; include more surrounding text")
+    updated = text.replace(old_text, new_text, 1)
+    target.write_text(updated, encoding="utf-8")
+    if rel not in state.written:
+        state.written.append(rel)
+    return f"edited {rel} ({len(text)} -> {len(updated)} chars)"
+
+
+@register_tool("edit_file")
+def _edit_file(state: RunState) -> BaseTool:
+    def edit_file(path: str, old_text: str, new_text: str) -> str:
+        return edit_story_file(state, path, old_text, new_text)
+
+    return make_tool(
+        "edit_file",
+        "Replace one exact span in a story file. old_text must match the file once, including whitespace. Prefer this over write_file when changing part of an existing file.",
+        edit_file,
+    )
+
+
 @register_tool("ask_user")
 def _ask_user(state: RunState) -> BaseTool | None:
     if state.ask_user is None:
@@ -175,6 +214,38 @@ def _load_skill(state: RunState) -> BaseTool:
     return make_tool("load_skill", "Load the full instructions of one skill by name. Pass ref to read one of the skill's listed references.", load_skill)
 
 
+def _snapshot(state: RunState, rel: str) -> None:
+    if rel in state.baselines:
+        return
+    target = state.project.root / rel
+    state.baselines[rel] = target.read_text(encoding="utf-8") if target.is_file() else ""
+
+
+@register_tool("check_diff")
+def _check_diff(state: RunState) -> BaseTool:
+    def check_diff(path: str = "") -> str:
+        paths = [normalize_rel(path)] if path else list(state.written)
+        if not paths:
+            return "(no edits in this run)"
+        chunks = []
+        for rel in paths:
+            _snapshot(state, rel)
+            target = state.project.root / rel
+            now = target.read_text(encoding="utf-8") if target.is_file() else ""
+            diff = difflib.unified_diff(
+                state.baselines[rel].splitlines(),
+                now.splitlines(),
+                fromfile=f"a/{rel}",
+                tofile=f"b/{rel}",
+                lineterm="",
+            )
+            chunks.append("\n".join(diff) or f"{rel}: unchanged")
+            chunks.append(f"{rel}: {word_count(now)} words")
+        return "\n\n".join(chunks)
+
+    return make_tool("check_diff", "Show the diff of this run's edits. Pass a path, or omit it to see every file written in this run.", check_diff)
+
+
 @register_tool("plan_board")
 def _plan_board(state: RunState) -> BaseTool:
     board = PlanBoard(state.project.plan_json)
@@ -192,6 +263,12 @@ def _plan_board(state: RunState) -> BaseTool:
         return board.view()
 
     return make_tool("plan_board", "Shared story plan board. action=view lists items; add needs title; update needs id plus status and/or title. Returns the board.", plan_board)
+
+
+@register_tool("todo")
+def _todo(state: RunState) -> BaseTool:
+    board = _plan_board(state)
+    return make_tool("todo", board.description, board.func)
 
 
 @register_tool("recall")

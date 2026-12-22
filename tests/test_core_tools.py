@@ -109,6 +109,52 @@ def test_thinking_session_tracks_branches():
         session.process(thought=" ", nextThoughtNeeded=False, thoughtNumber=3, totalThoughts=3)
 
 
+def test_edit_file_replaces_one_exact_span(config, project, tmp_path):
+    project.root.mkdir(parents=True)
+    project.draft.write_text("Лиса отдала Совe ягоды.\nСова кивнула.\n", encoding="utf-8")
+    state = RunState(
+        role="fixer",
+        config=config,
+        project=project,
+        skills=SkillLibrary(tmp_path),
+        allowed_writes=frozenset({"draft.md"}),
+    )
+    tools, skipped = build_tools(["edit_file"], state)
+    assert skipped == []
+    edit = tools[0]
+
+    assert edit.invoke({"path": "draft.md", "old_text": "Совe", "new_text": "Сове"}).startswith("edited draft.md")
+    assert project.draft.read_text(encoding="utf-8") == "Лиса отдала Сове ягоды.\nСова кивнула.\n"
+    assert state.written == ["draft.md"]
+
+    missing = edit.invoke({"path": "draft.md", "old_text": "нет такой фразы", "new_text": "x"})
+    assert missing.startswith("TOOL_ERROR") and "not found" in missing
+    denied = edit.invoke({"path": "plot.md", "old_text": "a", "new_text": "b"})
+    assert denied.startswith("TOOL_ERROR") and "refused" in denied
+
+
+def test_check_diff_and_todo_see_this_run(config, project, tmp_path):
+    project.root.mkdir(parents=True)
+    project.draft.write_text("Лиса отдала Совe ягоды.\n", encoding="utf-8")
+    state = RunState(
+        role="fixer",
+        config=config,
+        project=project,
+        skills=SkillLibrary(tmp_path),
+        allowed_writes=frozenset({"draft.md"}),
+        baselines={"draft.md": "Лиса отдала Совe ягоды.\n"},
+    )
+    tools, skipped = build_tools(["edit_file", "check_diff", "todo"], state)
+    assert skipped == []
+    by_name = {tool.name: tool for tool in tools}
+    by_name["edit_file"].invoke({"path": "draft.md", "old_text": "Совe", "new_text": "Сове"})
+    diff = by_name["check_diff"].invoke({"path": "draft.md"})
+    assert "-Лиса отдала Совe ягоды." in diff and "+Лиса отдала Сове ягоды." in diff
+    assert "draft.md: 4 words" in diff
+    board = by_name["todo"].invoke({"action": "add", "title": "поправить имя Совы"})
+    assert "поправить имя Совы" in board
+
+
 def test_wrap_returns_tool_error():
     def boom() -> str:
         raise RuntimeError("bad")

@@ -124,7 +124,7 @@ def test_parse_command_keeps_the_idea_whole_and_ignores_blank_lines():
 
 def test_set_model_overrides_a_role_or_slot_from_available(config):
     updated = set_model(config, "writer", "qwen4-coder")
-    assert updated.model_for("writer") == "qwen4-coder" and updated.model_for("planner") == "qwen4-35b-iq2"
+    assert updated.model_for("writer") == "qwen4-coder" and updated.model_for("planner") == "inkling-2-mini"
     assert set_model(config, "image", "sdxl-anime").models.image == "sdxl-anime"
     with pytest.raises(ValueError, match="available"):
         set_model(config, "writer", "gpt-nope")

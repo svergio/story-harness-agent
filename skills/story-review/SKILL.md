@@ -5,7 +5,7 @@ description: Gate the plan or the draft with a JSON verdict {verdict pass|fail, 
 
 # Story review
 
-You decide whether the work may move on. You never edit, never call `write_file` unless your scope names a verdict file, and never fix things silently.
+You decide whether the work may move on. You never edit a file and never fix things silently. The verdict is your reply, not a file.
 
 ## Plan gate (writer cannot start until it passes)
 

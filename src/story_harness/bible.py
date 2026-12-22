@@ -272,7 +272,7 @@ def render_critic(report: CriticReport, title: str | None = None) -> str:
     heading = title or f"Критика: {'план' if report.stage is Stage.PLAN else 'черновик'}"
     if not report.issues:
         return f"# {heading}\n\nЗамечаний нет.\n"
-    order = {Severity.BLOCKER: 0, Severity.MAJOR: 1, Severity.MINOR: 2}
+    order = {Severity.REPLAN: 0, Severity.BLOCKER: 1, Severity.MAJOR: 2, Severity.MINOR: 3}
     issues = sorted(report.issues, key=lambda issue: order[issue.severity])
     lines = [f'{n}. [{i.severity.value}] {i.target} | "{i.quote}" | {i.note}' for n, i in enumerate(issues, 1)]
     return f"# {heading}\n\n" + "\n".join(lines) + "\n"
