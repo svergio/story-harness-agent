@@ -1,0 +1,304 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from story_fake import CHAPTERS, FIXED_PLOT, PLAN_CRITIC, ExplodingChat, StoryFake
+
+from story_harness import bible
+from story_harness.decisions import DecisionsClient
+from story_harness.domain import Stage
+from story_harness.pipeline import (
+    PipelineStage,
+    Runtime,
+    Status,
+    create_project,
+    current_state,
+    open_project,
+    run_all,
+    run_plan,
+    run_write,
+)
+from story_harness.tools import write_allowed
+
+SEED = "короткая сказка про лису"
+PLAN_FILES = ("brief.md", "bible/characters/alisa.md", "bible/places/dark-forest.md", "bible/visual-lock.md", "plot.md", "locations.md", "critic/plan.md")
+FAIL = {"verdict": "fail", "score": 4, "reasons": ["plot.md: нет причины уйти"]}
+
+
+class Recorder:
+    def __init__(self, project) -> None:
+        self.project = project
+        self.events: list[dict[str, Any]] = []
+        self.at_writer_start: list[dict[str, bool]] = []
+        self.story_at_verdict: list[bool] = []
+
+    def __call__(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+        root = self.project.root
+        if event["event"] == "stage_start" and event["stage"] == "writer":
+            self.at_writer_start.append({"chapters": (root / "chapters").exists(), **{f: (root / f).is_file() for f in PLAN_FILES}})
+        if event["event"] == "verdict" and event["gate"] == "draft":
+            self.story_at_verdict.append(self.project.story.exists())
+
+    def stages(self, kind: str = "stage_start") -> list[str]:
+        return [e["stage"] for e in self.events if e["event"] == kind]
+
+    def of(self, kind: str) -> list[dict[str, Any]]:
+        return [e for e in self.events if e["event"] == kind]
+
+
+@pytest.fixture
+def start(config, tmp_path):
+    def build(fake: Any, cfg=None, decisions: DecisionsClient | None = None, **kwargs: Any):
+        cfg = cfg or config
+        project = create_project(cfg, SEED)
+        recorder = Recorder(project)
+        runtime = Runtime(
+            config=cfg,
+            chat_factory=fake.factory,
+            services={"mcp_tools": ()},
+            skills_root=tmp_path / "skills",
+            decisions=decisions or DecisionsClient(None),
+            on_event=recorder,
+            **kwargs,
+        )
+        return project, runtime, recorder
+
+    return build
+
+
+def test_write_scope_patterns_match_one_folder_level():
+    scope = ("bible/characters/*.md", "plot.md")
+    assert write_allowed("bible/characters/alisa.md", scope) and write_allowed("plot.md", scope)
+    assert not write_allowed("bible/characters/x/alisa.md", scope)
+    assert not write_allowed("bible/places/alisa.md", scope)
+    assert not write_allowed("bible/characters/alisa.txt", scope)
+
+
+def test_create_project_slug_seed_and_resume(config):
+    project = create_project(config, SEED)
+    assert project.slug == "korotkaya-skazka-pro-lisu"
+    assert project.root == config.runtime.stories_dir / project.slug
+    meta = bible.read_meta(project)
+    assert meta["prompt"] == SEED and isinstance(meta["faker_seed"], int)
+    assert project.faker_seed == meta["faker_seed"]
+    again = create_project(config, SEED)
+    assert again.slug == project.slug and again.faker_seed == project.faker_seed
+    assert create_project(config, SEED + "!").slug == "korotkaya-skazka-pro-lisu-2"
+
+
+def test_happy_path_plans_before_prose_and_writes_story(start):
+    fake = StoryFake()
+    project, runtime, rec = start(fake)
+    state = run_all(project, runtime)
+
+    assert state.status is Status.DONE and state.stage is None
+    assert rec.stages() == [
+        "interview", "cast", "locator", "planner", "plan_critic", "plan_fixer", "plan_review",
+        "writer", "writer", "draft_critic", "draft_fixer", "draft_review", "story",
+    ]
+    assert rec.at_writer_start[0] == {"chapters": False, **{f: True for f in PLAN_FILES}}
+    root = project.root
+    plan_mtime = max((root / f).stat().st_mtime_ns for f in PLAN_FILES)
+    chapter_mtime = min(p.stat().st_mtime_ns for p in (root / "chapters").glob("*.md"))
+    assert plan_mtime <= chapter_mtime
+
+    assert bible.parse_critic((root / "critic/plan.md").read_text(encoding="utf-8"), Stage.PLAN).issues[0].target == "plot.md"
+    assert project.plot.read_text(encoding="utf-8") == FIXED_PLOT
+    assert bible.read_place(project, "dark-forest").beats == ("b2", "b3")
+    assert "Маршрут: home-burrow -> dark-forest -> home-burrow" in project.locations.read_text(encoding="utf-8")
+
+    story = project.story.read_text(encoding="utf-8")
+    assert story == project.draft.read_text(encoding="utf-8")
+    assert story.startswith("# Лиса и пропавшая звезда\n")
+    assert "## Глава 1. Пропажа" in story and "## Глава 2. Сова" in story
+    names = [card.name for card in bible.read_characters(project)]
+    assert names and all(name in story for name in names)
+    assert [e["gate"] for e in rec.of("verdict")] == ["plan", "draft"]
+    assert open_project(runtime.config, project.slug).draft_verdict.passed
+    assert rec.of("stage_skip")[0]["stage"] == "illustrator"
+    assert rec.of("pipeline_end")[-1]["status"] == "done"
+
+
+def test_fixer_writes_only_the_file_the_critic_named(start):
+    fake = StoryFake()
+    project, runtime, _ = start(fake)
+    run_plan(project, runtime)
+
+    fixer = next(call for call in fake.calls if call.role == "fixer")
+    assert fixer.scope == "plot.md"
+    results = dict((content.split(" ", 1)[0], content) for role, content in fake.tool_results if role == "fixer")
+    assert results["wrote"].startswith("wrote plot.md")
+    assert "TOOL_ERROR: PermissionError" in results["TOOL_ERROR:"] and "dark-forest" in results["TOOL_ERROR:"]
+    assert "invented" not in bible.read_place(project, "dark-forest").description
+    assert project.plot.read_text(encoding="utf-8") == FIXED_PLOT
+
+
+def test_roles_have_their_own_prompts_and_only_interviewer_can_ask(start):
+    fake = StoryFake()
+    project, runtime, _ = start(fake, ask_user=lambda question: "6 лет")
+    run_all(project, runtime)
+
+    for call in fake.calls:
+        assert ("ask_user" in call.tools) is (call.role == "interviewer")
+    assert next(c for c in fake.calls if c.role == "reviewer").scope == ""
+
+
+def test_non_interactive_interviewer_never_gets_ask_user(start):
+    fake = StoryFake()
+    project, runtime, _ = start(fake)
+    run_plan(project, runtime)
+
+    interviewer = fake.calls[0]
+    assert interviewer.role == "interviewer" and "ask_user" not in interviewer.tools
+    assert SEED in interviewer.task and "Non-interactive" in interviewer.task
+
+
+def test_plan_failing_twice_stops_before_any_prose(start):
+    fake = StoryFake(plan_verdicts=[FAIL, FAIL])
+    project, runtime, rec = start(fake)
+    state = run_all(project, runtime)
+
+    assert state.status is Status.PLAN_FAILED
+    assert state.plan_reviews == 2 and "plot.md: нет причины уйти" in state.reasons
+    assert fake.roles().count("planner") == 2
+    assert "нет причины уйти" in [c for c in fake.calls if c.role == "planner"][1].task
+    assert rec.of("loop_back")[0]["to"] == "planner"
+    assert (project.root / "critic/plan.round-1.md").is_file()
+    assert "writer" not in fake.roles()
+    assert not (project.root / "chapters").exists() and not project.story.exists() and not project.draft.exists()
+    assert current_state(project, runtime.config).status is Status.PLAN_FAILED
+
+    again = Runtime(config=runtime.config, chat_factory=ExplodingChat().factory, decisions=DecisionsClient(None), services={"mcp_tools": ()})
+    assert run_all(project, again).status is Status.PLAN_FAILED
+    assert run_write(project, again).status is Status.BLOCKED
+
+
+def test_writer_is_blocked_until_plan_review_passes(start):
+    fake = StoryFake()
+    project, runtime, rec = start(fake)
+    state = run_write(project, runtime)
+
+    assert state.status is Status.BLOCKED and state.stage is PipelineStage.WRITER
+    assert fake.calls == [] and not (project.root / "chapters").exists()
+    assert current_state(project, runtime.config).stage is PipelineStage.INTERVIEW
+
+    planned = run_plan(project, runtime)
+    assert planned.status is Status.PLANNED and planned.project.can_write()
+    assert current_state(project, runtime.config).stage is PipelineStage.WRITER
+    assert not (project.root / "chapters").exists()
+    assert run_write(project, runtime).status is Status.DONE
+    assert project.story.is_file()
+
+
+def test_draft_fail_then_pass_writes_story_only_after_pass(start):
+    critic = '# Критика: черновик\n\n1. [major] chapters/chapter-02.md | "Звезда снова зажглась" | Нет выбора героини.\n'
+    fake = StoryFake(
+        draft_verdicts=[{"verdict": "fail", "score": 5, "reasons": ["draft.md: Глава 2 без выбора героини"]}],
+        draft_critics=[critic],
+        draft_fix={"chapters/chapter-02.md": CHAPTERS[2] + " Алиса решила сама."},
+    )
+    project, runtime, rec = start(fake)
+    state = run_all(project, runtime)
+
+    assert state.status is Status.DONE and state.draft_reviews == 2
+    assert rec.story_at_verdict == [False, False]
+    assert [e["verdict"] for e in rec.of("verdict") if e["gate"] == "draft"] == ["fail", "pass"]
+    loop_back = rec.of("loop_back")[0]
+    assert (loop_back["gate"], loop_back["to"], loop_back["round"]) == ("draft", "writer", 2)
+    assert rec.stages().index("story") > rec.stages().index("draft_review")
+    fixer = next(c for c in fake.calls if c.role == "fixer" and c.scope.startswith("chapters/"))
+    assert fixer.scope == "chapters/chapter-02.md"
+    assert ("fixer", "wrote chapters/chapter-02.md (" + str(len(CHAPTERS[2] + " Алиса решила сама.")) + " chars)") in fake.tool_results
+    writers = [c for c in fake.calls if c.role == "writer"]
+    assert [("Revision" in c.task, "chapter-02" in c.task) for c in writers] == [(False, False), (False, True), (True, True)]
+    assert "Глава 2 без выбора героини" in writers[-1].task
+    story = project.story.read_text(encoding="utf-8")
+    assert "Алиса больше не боится." in story
+    assert story == project.draft.read_text(encoding="utf-8")
+    assert (project.root / "critic/draft.round-1.md").is_file()
+
+
+def test_story_is_not_written_while_draft_fails(start):
+    fake = StoryFake(draft_verdicts=[{"verdict": "fail", "reasons": ["draft.md: плохо"]}] * 2)
+    project, runtime, _ = start(fake)
+    state = run_all(project, runtime)
+
+    assert state.status is Status.DRAFT_FAILED
+    assert project.draft.is_file() and not project.story.exists()
+    assert sum(1 for c in fake.calls if c.role == "writer" and "Revision" in c.task) == 2
+
+
+def test_rerun_after_completion_does_nothing_new(start):
+    project, runtime, _ = start(StoryFake())
+    run_all(project, runtime)
+    before = {p: p.stat().st_mtime_ns for p in project.root.rglob("*.md")}
+
+    events: list[dict[str, Any]] = []
+    again = Runtime(config=runtime.config, chat_factory=ExplodingChat().factory, decisions=DecisionsClient(None), services={"mcp_tools": ()}, on_event=events.append)
+    state = run_all(project, again)
+
+    assert state.status is Status.DONE
+    assert not [e for e in events if e["event"] == "stage_start"]
+    assert {p: p.stat().st_mtime_ns for p in project.root.rglob("*.md")} == before
+    assert current_state(project, runtime.config).status is Status.DONE
+
+
+def test_resume_picks_up_from_first_missing_artifact(start):
+    project, runtime, _ = start(StoryFake())
+    run_all(project, runtime)
+    (project.root / "chapters/chapter-02.md").unlink()
+    project.story.unlink()
+
+    fake = StoryFake()
+    resumed = Runtime(config=runtime.config, chat_factory=fake.factory, decisions=DecisionsClient(None), services={"mcp_tools": ()})
+    assert run_all(project, resumed).status is Status.DONE
+    assert fake.roles() == ["writer"]
+    assert project.story.is_file()
+
+
+class GateChat:
+    def __init__(self, choice: str) -> None:
+        self.choice = choice
+
+    def factory(self, model: str, **kwargs: Any) -> GateChat:
+        return self
+
+    def invoke(self, messages: list[Any]) -> Any:
+        from langchain_core.messages import AIMessage
+
+        return AIMessage(content=f'{{"choice": "{self.choice}", "confidence": 0.9, "reason": "только мелочи"}}')
+
+
+@pytest.mark.parametrize(("decisions", "fixer_runs"), [(DecisionsClient("nemotron-decision", chat_factory=GateChat("skip").factory), False), (DecisionsClient(None), True)])
+def test_decisions_gate_can_skip_fixer_for_minor_issues(start, decisions, fixer_runs):
+    fake = StoryFake(plan_critic=PLAN_CRITIC.replace("[major]", "[minor]"))
+    project, runtime, rec = start(fake, decisions=decisions)
+    assert run_plan(project, runtime).status is Status.PLANNED
+
+    assert ("fixer" in fake.roles()) is fixer_runs
+    fixer_end = next(e for e in rec.of("stage_end") if e["stage"] == "plan_fixer")
+    assert ("skipped" in fixer_end) is not fixer_runs
+    assert bool(rec.of("gate_hint")) is not fixer_runs
+
+
+def test_illustrator_writes_prompts_when_images_enabled(start, config):
+    enabled = config.model_copy(update={"pipeline": config.pipeline.model_copy(update={"images": True})})
+    fake = StoryFake()
+    project, runtime, rec = start(fake, cfg=enabled)
+    assert run_all(project, runtime).status is Status.DONE
+
+    assert rec.stages()[-1] == "illustrator"
+    assert (project.root / "illustrations/prompts.md").is_file()
+    assert fake.models[-1] == "inkling-2-mini"
+    assert not rec.of("stage_skip")
+
+
+def test_illustrator_skips_without_image_model(start, config):
+    models = config.models.model_copy(update={"image": None})
+    cfg = config.model_copy(update={"models": models, "pipeline": config.pipeline.model_copy(update={"images": True})})
+    project, runtime, rec = start(StoryFake(), cfg=cfg)
+    assert run_all(project, runtime).status is Status.DONE
+    assert rec.of("stage_skip")[0]["stage"] == "illustrator"
+    assert not (project.root / "illustrations").exists()
