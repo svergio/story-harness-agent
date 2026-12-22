@@ -19,7 +19,7 @@ from story_harness.llm import make_chat
 from story_harness.mcp_client import cached_mcp_tools, read_servers
 from story_harness.pipeline import PipelineState, Runtime, create_project, current_state, open_project, run_all, run_plan
 from story_harness.skills import SkillLibrary
-from story_harness.ui import Renderer, banner, role_style, show_state, status_text
+from story_harness.ui import Renderer, banner, plain_mode, role_style, show_state, status_text
 
 Read = Callable[[str], str]
 Action = Callable[..., PipelineState]
@@ -163,8 +163,8 @@ class ChatApp:
         self.running = True
 
     def loop(self) -> int:
-        self.console.print(banner(self.config))
-        self.console.print(Text("Type an idea to start a tale, or /help.", style="dim"))
+        self.console.print(banner(self.config, plain=plain_mode(self.console)))
+        self.console.print(Text("Type an idea to start a story, or /help.", style="dim"))
         while self.running:
             try:
                 line = self.read("story> ")

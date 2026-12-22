@@ -6,6 +6,8 @@ Everything runs locally except the model calls: the agent loop, tools, skills, s
 
 Version `0.1.0` is a pre-release. The example YAML lists one local model roster. Replace those ids with the ids your endpoint serves.
 
+![story CLI demo: banner, live plan and draft checklist, role spinner, and the finished story](docs/assets/story-demo.gif)
+
 ## Install
 
 Python 3.11 or newer.
@@ -159,7 +161,7 @@ story --run <slug> --export pdf        # finish if needed, then export
 
 Exit codes: 0 when the story (or plan) is done, 1 when a gate failed or the run was blocked, 2 when `LLM_BASE_URL` is not set.
 
-In a terminal the run shows a live panel: a spinner per active role, colored role names, a plan and draft checklist, the last tool calls with short arguments, verdict lines with scores and loop-back notices. Piped or with `--print` it prints plain lines with no escape codes.
+In a terminal the run shows a live panel: a cyan banner, a progress bar, a spinner per active role, elapsed seconds, colored role names, a plan and draft checklist, and the last thinking and tool steps with timings. Piped, with `NO_COLOR`, or with `--print` it prints plain lines with no escape codes.
 
 ### Chat commands
 

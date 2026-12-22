@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -16,7 +17,7 @@ from story_harness.domain import StoryProject
 from story_harness.export import FORMATS
 from story_harness.llm import make_chat
 from story_harness.pipeline import Runtime, Status, create_project, current_state, open_project, run_all, run_plan
-from story_harness.ui import Renderer, banner, show_state
+from story_harness.ui import Renderer, banner, plain_mode, show_state
 
 NO_ENDPOINT = "LLM_BASE_URL is not set; point it at an OpenAI-compatible chat endpoint in .env"
 SUCCESS = {Status.DONE, Status.PLANNED}
@@ -95,11 +96,11 @@ def run_mode(
 
 def main(argv: Sequence[str] | None = None, chat_factory: Callable[..., Any] | None = None, read: Read | None = None) -> int:
     args = build_parser().parse_args(argv)
-    console = Console()
+    console = Console(no_color=bool(os.environ.get("NO_COLOR")))
     config = load_config(args.config)
     mode, value = _mode(args)
     if mode == "interactive":
         return ChatApp(config, console, chat_factory, read).loop()
     if mode != "print":
-        console.print(banner(config))
+        console.print(banner(config, plain=plain_mode(console)))
     return run_mode(mode, value, config, console, chat_factory, read, args.export)

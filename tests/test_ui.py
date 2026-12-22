@@ -60,6 +60,16 @@ def test_live_renderer_handles_every_event(recorded):
     text = out.getvalue()
     assert "\x1b[" in text and "[x]" in text and "steps" in text
     assert "write_file" in text
+    assert "plan gate PASS" in text
+    assert "content=" not in text and "old_text=" not in text
+    renderer({"event": "pipeline_start", "slug": "s", "phases": ["plan"]})
+    renderer({"event": "stage_start", "slug": "s", "stage": "interview", "role": "interviewer"})
+    renderer({"event": "llm", "slug": "s", "stage": "interview", "role": "interviewer", "step": 0, "max_steps": 20})
+    dumped = Console(file=io.StringIO(), force_terminal=True, width=110, color_system="standard")
+    dumped.print(renderer.render())
+    shown = dumped.file.getvalue()
+    assert "steps" in shown and "interview" in shown and "thinking" in shown
+    renderer.close()
 
 
 def test_plain_renderer_writes_clean_lines(recorded):
@@ -87,6 +97,17 @@ def test_ask_pauses_live_display_and_returns_answer():
     assert renderer.ask("Сколько лет читателю?", lambda: "6") == "6"
     renderer.close()
     assert "Сколько лет читателю?" in console.file.getvalue()
+
+
+def test_no_color_keeps_the_renderer_plain(monkeypatch, recorded):
+    monkeypatch.setenv("NO_COLOR", "1")
+    out = io.StringIO()
+    renderer = Renderer(Console(file=out, force_terminal=True, width=80, no_color=True))
+    assert not renderer.live_mode
+    for event in recorded:
+        renderer(event)
+    renderer.close()
+    assert "\x1b[" not in out.getvalue()
 
 
 def test_banner_shows_host_only(config):
