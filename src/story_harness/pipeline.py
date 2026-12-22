@@ -15,6 +15,7 @@ from story_harness import bible
 from story_harness.config import StoryConfig, project_root
 from story_harness.decisions import DecisionsClient, decisions_client
 from story_harness.domain import CriticReport, ReviewVerdict, Stage, StoryProject, Verdict
+from story_harness.images import PROMPTS_FILE, generate_images, images_complete
 from story_harness.llm import make_chat
 from story_harness.loop import RunContext, RunResult, StopReason, run_agent_loop
 from story_harness.names import ensure_seed
@@ -26,7 +27,6 @@ AskUser = Callable[[str], str]
 CHARACTER_FILES = "bible/characters/*.md"
 PLACE_FILES = "bible/places/*.md"
 CHAPTER_FILES = "chapters/chapter-*.md"
-PROMPTS_FILE = "illustrations/prompts.md"
 PLAN_FIX_SCOPE = ("plot.md", "locations.md", CHARACTER_FILES, PLACE_FILES)
 DRAFT_FIX_SCOPE = ("draft.md", CHAPTER_FILES)
 CHAPTER_REF = re.compile(r"chapter-(\d+)", re.IGNORECASE)
@@ -46,6 +46,7 @@ class PipelineStage(str, Enum):
     DRAFT_REVIEW = "draft_review"
     STORY = "story"
     ILLUSTRATOR = "illustrator"
+    IMAGES = "images"
 
 
 class Status(str, Enum):
@@ -156,6 +157,7 @@ class _Run:
         self.decisions = runtime.decisions or decisions_client(self.config)
         self.run_id = uuid.uuid4().hex[:12]
         self.stage: PipelineStage | None = None
+        self.attempted: set[PipelineStage] = set()
         self.state: dict[str, Any] = dict(bible.read_meta(self.project).get("pipeline") or {})
 
     def emit(self, event: str, **data: Any) -> None:
@@ -512,6 +514,21 @@ def _illustrator(run: _Run) -> dict[str, Any] | None:
     return {"files": [PROMPTS_FILE]}
 
 
+def _images(run: _Run) -> dict[str, Any] | None:
+    run.attempted.add(PipelineStage.IMAGES)
+    try:
+        return generate_images(
+            run.project,
+            run.config,
+            client=run.runtime.services.get("image_client"),
+            chat_factory=run.runtime.chat_factory,
+            vision=run.runtime.services.get("vision_chat"),
+            emit=lambda event, **data: run.emit(event, stage=PipelineStage.IMAGES.value, role=None, **data),
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise StageError(f"images: {exc}") from None
+
+
 def _illustration_skip(run: _Run) -> str | None:
     if not run.config.images_enabled:
         return "images are disabled or no image model is set"
@@ -566,6 +583,14 @@ STAGES: tuple[StageSpec, ...] = (
     StageSpec(PipelineStage.DRAFT_REVIEW, "reviewer", Stage.DRAFT, _reviewed(DRAFT_GATE), _review(DRAFT_GATE)),
     StageSpec(PipelineStage.STORY, None, Stage.DRAFT, lambda r: r.project.story.is_file(), _story),
     StageSpec(PipelineStage.ILLUSTRATOR, "illustrator", Stage.DRAFT, lambda r: (r.project.root / PROMPTS_FILE).is_file(), _illustrator, _illustration_skip),
+    StageSpec(
+        PipelineStage.IMAGES,
+        None,
+        Stage.DRAFT,
+        lambda r: PipelineStage.IMAGES in r.attempted or images_complete(r.project),
+        _images,
+        _illustration_skip,
+    ),
 )
 
 

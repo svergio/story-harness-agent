@@ -5,6 +5,7 @@ import json
 import re
 from collections import deque
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -163,6 +164,21 @@ class _Bound:
             return AIMessage(content=turn.text)
         calls = [{"id": f"w{next(_ids)}", "name": "write_file", "args": {"path": p, "content": c}} for p, c in turn.writes]
         return AIMessage(content="", tool_calls=calls)
+
+
+PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+class FakeImages:
+    def __init__(self, url: bool = False) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.url = url
+        self.images = self
+
+    def generate(self, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append(kwargs)
+        item = SimpleNamespace(b64_json=None, url=f"data:image/png;base64,{PNG_B64}") if self.url else SimpleNamespace(b64_json=PNG_B64, url=None)
+        return SimpleNamespace(data=[item])
 
 
 class ExplodingChat:

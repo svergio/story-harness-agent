@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from story_fake import CHAPTERS, FIXED_PLOT, PLAN_CRITIC, ExplodingChat, StoryFake
+from story_fake import CHAPTERS, FIXED_PLOT, PLAN_CRITIC, ExplodingChat, FakeImages, StoryFake
 
 from story_harness import bible
 from story_harness.decisions import DecisionsClient
@@ -57,7 +57,7 @@ def start(config, tmp_path):
         runtime = Runtime(
             config=cfg,
             chat_factory=fake.factory,
-            services={"mcp_tools": ()},
+            services={"mcp_tools": (), **kwargs.pop("services", {})},
             skills_root=tmp_path / "skills",
             decisions=decisions or DecisionsClient(None),
             on_event=recorder,
@@ -283,22 +283,35 @@ def test_decisions_gate_can_skip_fixer_for_minor_issues(start, decisions, fixer_
     assert bool(rec.of("gate_hint")) is not fixer_runs
 
 
-def test_illustrator_writes_prompts_when_images_enabled(start, config):
-    enabled = config.model_copy(update={"pipeline": config.pipeline.model_copy(update={"images": True})})
-    fake = StoryFake()
-    project, runtime, rec = start(fake, cfg=enabled)
+def test_illustrator_writes_prompts_then_images_when_enabled(start, config):
+    pipeline = config.pipeline.model_copy(update={"images": True, "vision_check": False})
+    enabled = config.model_copy(update={"pipeline": pipeline})
+    fake, images = StoryFake(), FakeImages()
+    project, runtime, rec = start(fake, cfg=enabled, services={"image_client": images})
     assert run_all(project, runtime).status is Status.DONE
 
-    assert rec.stages()[-1] == "illustrator"
+    assert rec.stages()[-2:] == ["illustrator", "images"]
     assert (project.root / "illustrations/prompts.md").is_file()
     assert fake.models[-1] == "inkling-2-mini"
     assert not rec.of("stage_skip")
+    assert sorted(p.name for p in project.character_sheets_dir.glob("*.png")) == ["alisa.png", "marfa.png"]
+    assert (project.illustrations_dir / "01.png").is_file()
+    assert [e["kind"] for e in rec.of("image")] == ["sheet", "sheet", "scene"]
+    assert {call["model"] for call in images.calls} == {"qwen-image-turbo"}
 
 
-def test_illustrator_skips_without_image_model(start, config):
-    models = config.models.model_copy(update={"image": None})
-    cfg = config.model_copy(update={"models": models, "pipeline": config.pipeline.model_copy(update={"images": True})})
-    project, runtime, rec = start(StoryFake(), cfg=cfg)
+@pytest.mark.parametrize("update", [{"models": {"image": None}, "pipeline": {"images": True}}, {"pipeline": {"images": False}}])
+def test_illustrator_and_images_skip_without_image_model_or_when_off(start, config, update):
+    cfg = config.model_copy(
+        update={
+            "models": config.models.model_copy(update=update.get("models", {})),
+            "pipeline": config.pipeline.model_copy(update=update["pipeline"]),
+        }
+    )
+    images = FakeImages()
+    project, runtime, rec = start(StoryFake(), cfg=cfg, services={"image_client": images})
     assert run_all(project, runtime).status is Status.DONE
-    assert rec.of("stage_skip")[0]["stage"] == "illustrator"
-    assert not (project.root / "illustrations").exists()
+    assert [e["stage"] for e in rec.of("stage_skip")] == ["illustrator", "images"]
+    assert "images are disabled" in rec.of("stage_skip")[1]["reason"]
+    assert not (project.root / "illustrations").exists() and not project.character_sheets_dir.exists()
+    assert images.calls == []

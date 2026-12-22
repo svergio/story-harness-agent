@@ -28,6 +28,12 @@ pipeline:
   plan_rounds: 2
   draft_rounds: 2
   images: false
+  image_size: 1024x1024
+  vision_check: true
+
+export:
+  # TTF with Cyrillic glyphs for PDF export. Empty: search DejaVuSans and common system fonts.
+  font:
 
 roles:
   interviewer:

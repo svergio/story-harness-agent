@@ -24,7 +24,7 @@ dependencies = [
 rag = ["sentence-transformers"]
 pdf = ["xhtml2pdf"]
 mcp = ["mcp"]
-dev = ["pytest"]
+dev = ["pytest", "pypdf"]
 
 [project.scripts]
 story = "story_harness.cli:main"

@@ -64,6 +64,12 @@ class PipelineConfig(_Strict):
     plan_rounds: int = Field(default=2, gt=0)
     draft_rounds: int = Field(default=2, gt=0)
     images: bool = False
+    image_size: str = "1024x1024"
+    vision_check: bool = True
+
+
+class ExportConfig(_Strict):
+    font: Path | None = None
 
 
 class RuntimeConfig(_Strict):
@@ -79,6 +85,7 @@ class StoryConfig(_Strict):
     available: AvailableModels = Field(default_factory=AvailableModels)
     roles: dict[str, RoleConfig]
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
+    export: ExportConfig = Field(default_factory=ExportConfig)
     runtime: RuntimeConfig
     source: Path
 
@@ -140,6 +147,7 @@ def load_config(
         available=raw.get("available") or {},
         roles=raw.get("roles") or {},
         pipeline=raw.get("pipeline") or {},
+        export=raw.get("export") or {},
         runtime=runtime,
         source=source,
     )
