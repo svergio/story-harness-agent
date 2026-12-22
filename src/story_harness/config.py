@@ -60,22 +60,34 @@ class RoleConfig(_Strict):
         return self
 
 
+class PipelineConfig(_Strict):
+    plan_rounds: int = Field(default=2, gt=0)
+    draft_rounds: int = Field(default=2, gt=0)
+    images: bool = False
+
+
 class RuntimeConfig(_Strict):
     llm_base_url: str | None = None
     llm_api_key: str | None = None
     story_rag_db: Path
     agent_sessions_db: Path
+    stories_dir: Path
 
 
 class StoryConfig(_Strict):
     models: ModelsConfig
     available: AvailableModels = Field(default_factory=AvailableModels)
     roles: dict[str, RoleConfig]
+    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     runtime: RuntimeConfig
     source: Path
 
     def model_for(self, role: str) -> str | None:
         return getattr(self.models, self.roles[role].model_role)
+
+    @property
+    def images_enabled(self) -> bool:
+        return self.pipeline.images and bool(self.models.image)
 
 
 def project_root() -> Path:
@@ -121,11 +133,13 @@ def load_config(
         llm_api_key=_env_value(env, "LLM_API_KEY"),
         story_rag_db=root / (_env_value(env, "STORY_RAG_DB") or "data/story-rag.db"),
         agent_sessions_db=root / (_env_value(env, "AGENT_SESSIONS_DB") or "data/agent-sessions.db"),
+        stories_dir=root / (_env_value(env, "STORIES_DIR") or "stories"),
     )
     return StoryConfig(
         models=models,
         available=raw.get("available") or {},
         roles=raw.get("roles") or {},
+        pipeline=raw.get("pipeline") or {},
         runtime=runtime,
         source=source,
     )

@@ -26,7 +26,10 @@ def test_example_config_lists_swap_roster():
     assert set(config.available.image) == {"comfy-qwen-image", "comfy-sdxl-anime", "qwen-image-turbo", "sdxl-anime"}
     assert set(config.roles) == ROLES
     assert config.model_for("writer") == "qwen4-35b-iq2"
-    assert config.model_for("illustrator") == "qwen-image-turbo"
+    assert config.model_for("illustrator") == "inkling-2-mini"
+    assert (config.pipeline.plan_rounds, config.pipeline.draft_rounds) == (2, 2)
+    assert not config.images_enabled
+    assert config.runtime.stories_dir == ROOT / "stories"
 
 
 def test_env_override_wins_over_yaml():

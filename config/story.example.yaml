@@ -24,6 +24,11 @@ available:
   decisions:
     - nemotron-decision
 
+pipeline:
+  plan_rounds: 2
+  draft_rounds: 2
+  images: false
+
 roles:
   interviewer:
     tools: [ask_user, sequentialthinking, memory, session_search, list_skills, load_skill, write_file]
@@ -96,4 +101,4 @@ roles:
     timeout_sec: 1200
     skills: [illustration-lock]
     preload: [illustration-lock]
-    model_role: image
+    model_role: tools

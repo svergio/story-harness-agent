@@ -4,7 +4,7 @@ import functools
 import posixpath
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool, StructuredTool
@@ -97,9 +97,17 @@ def story_path(state: RunState, path: str) -> tuple[Path, str]:
     return target, rel
 
 
+def write_allowed(rel: str, allowed: Iterable[str]) -> bool:
+    path = PurePosixPath(rel)
+    return any(
+        rel == entry or ("*" in entry and len(PurePosixPath(entry).parts) == len(path.parts) and path.match(entry))
+        for entry in allowed
+    )
+
+
 def write_story_file(state: RunState, path: str, content: str) -> str:
     target, rel = story_path(state, path)
-    if rel not in state.allowed_writes:
+    if not write_allowed(rel, state.allowed_writes):
         allowed = ", ".join(sorted(state.allowed_writes)) or "nothing"
         raise PermissionError(f"role {state.role} may only write {allowed} in this run; refused {rel}")
     target.parent.mkdir(parents=True, exist_ok=True)
